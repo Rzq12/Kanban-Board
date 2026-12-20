@@ -4,6 +4,10 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+
+- Endpoint MCP di `/mcp` (Streamable HTTP, JSON-RPC 2.0) dengan tool `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `set_criterion`, `move_ticket`, `start_session`, dan `update_session`. Agent tidak bisa memberi approval, menurunkan risiko, atau menghapus data lewat MCP.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
