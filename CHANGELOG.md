@@ -4,6 +4,8 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Changed
 
 - **Breaking:** penyimpanan pindah dari `data.json` ke SQLite (`kanban.db`, driver pure Go `modernc.org/sqlite`). Flag `-data` diganti `-db`. Setiap perubahan hanya menulis tiket yang berubah, dalam satu transaksi. Kalau penyimpanan gagal, request mendapat 500 dan memori kembali ke isi database.
@@ -32,6 +34,7 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 - HTTP API untuk agent: tiket, perpindahan kolom, sesi, dan heartbeat.
 - Endpoint `/api/version` dan flag `-version`.
 
-[Unreleased]: https://github.com/Rzq12/Kanban-Board/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Rzq12/Kanban-Board/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Rzq12/Kanban-Board/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Rzq12/Kanban-Board/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Rzq12/Kanban-Board/releases/tag/v0.1.0
