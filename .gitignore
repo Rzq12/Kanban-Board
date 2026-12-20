@@ -10,7 +10,8 @@ data.json.tmp
 # Test output
 coverage.out
 
-# Editor / OS
+# Editor / OS / local tooling
+.claude/
 .vscode/
 .idea/
 .DS_Store
