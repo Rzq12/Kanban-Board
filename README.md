@@ -57,6 +57,30 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/tickets/<ticketId>/move
 | PATCH | `/api/sessions/{id}` | `{status?, note?}`; panggilan kosong pun dihitung sebagai heartbeat |
 | DELETE | `/api/sessions/{id}` | Hapus sesi |
 | GET | `/api/version` | Versi server |
+| POST | `/mcp` | Endpoint MCP (lihat di bawah) |
+
+## MCP
+
+Board ini juga server [MCP](https://modelcontextprotocol.io) dengan transport Streamable HTTP di `/mcp`. Agent seperti Claude Code bisa memakainya sebagai tool, tanpa merangkai request HTTP sendiri:
+
+```powershell
+claude mcp add --transport http kanban http://127.0.0.1:8080/mcp
+```
+
+| Tool | Fungsi |
+|---|---|
+| `get_board` | Workspace dan tiket, bisa difilter per workspace, project, atau status |
+| `get_ticket` | Detail satu tiket beserta sesinya |
+| `create_ticket` | Buat tiket dengan spesifikasi dan acceptance criteria |
+| `update_ticket` | Ubah judul, project, spesifikasi, atau tambah kriteria |
+| `set_criterion` | Centang atau batalkan satu acceptance criterion |
+| `move_ticket` | Pindah kolom; Done tetap lewat review gate |
+| `start_session` | Mulai sesi agent, `parentId` untuk sub-agent |
+| `update_session` | Heartbeat, catatan, dan status sesi |
+
+Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan risiko tiket, dan tidak bisa menghapus apa pun. Ketiganya hanya bisa dilakukan manusia di board. Request yang membawa header `Origin` dari situs lain ditolak (403).
+
+Server ini belum punya autentikasi. Biarkan tetap di `127.0.0.1`, lalu akses dari mesin lain lewat SSH tunnel atau Tailscale.
 
 ## Kontribusi dan rilis
 

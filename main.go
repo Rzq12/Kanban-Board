@@ -502,6 +502,12 @@ func newMux(store *Store) http.Handler {
 	mux.HandleFunc("POST /api/tickets/{id}/sessions", store.handle(store.createSession))
 	mux.HandleFunc("PATCH /api/sessions/{id}", store.handle(store.patchSession))
 	mux.HandleFunc("DELETE /api/sessions/{id}", store.handle(store.deleteSession))
+	mux.HandleFunc("POST /mcp", store.serveMCP)
+	// No server-to-client SSE stream; the MCP spec asks for 405 on GET in that case.
+	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "gunakan POST", http.StatusMethodNotAllowed)
+	})
 
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
