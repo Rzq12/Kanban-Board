@@ -4,6 +4,15 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** penyimpanan pindah dari `data.json` ke SQLite (`kanban.db`, driver pure Go `modernc.org/sqlite`). Flag `-data` diganti `-db`. Setiap perubahan hanya menulis tiket yang berubah, dalam satu transaksi. Kalau penyimpanan gagal, request mendapat 500 dan memori kembali ke isi database.
+- Versi Go minimum naik dari 1.22 ke 1.26, karena driver SQLite membutuhkannya.
+
+### Added
+
+- Flag `-import data.json` untuk memindahkan data dari v0.1/v0.2 ke database kosong.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

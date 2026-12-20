@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          cache-dependency-path: go.mod
+          cache-dependency-path: go.sum
           go-version: stable
       - name: gofmt
         run: |
@@ -43,12 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         # The version in go.mod is the minimum we support; "stable" catches upcoming breakage.
-        go: ["1.22", stable]
+        go: ["1.26", stable]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          cache-dependency-path: go.mod
+          cache-dependency-path: go.sum
           go-version: ${{ matrix.go }}
       - name: go test
         run: go test -race -count=1 -coverprofile=coverage.out ./...
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          cache-dependency-path: go.mod
+          cache-dependency-path: go.sum
           go-version: stable
       - name: go build
         env:
