@@ -18,9 +18,10 @@ jobs:
     name: Format & vet
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
+          cache-dependency-path: go.mod
           go-version: stable
       - name: gofmt
         run: |
@@ -44,9 +45,10 @@ jobs:
         # The version in go.mod is the minimum we support; "stable" catches upcoming breakage.
         go: ["1.22", stable]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
+          cache-dependency-path: go.mod
           go-version: ${{ matrix.go }}
       - name: go test
         run: go test -race -count=1 -coverprofile=coverage.out ./...
@@ -64,9 +66,10 @@ jobs:
           - { goos: windows, goarch: amd64 }
           - { goos: darwin, goarch: arm64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
+          cache-dependency-path: go.mod
           go-version: stable
       - name: go build
         env:
