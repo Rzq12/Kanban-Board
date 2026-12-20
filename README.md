@@ -3,19 +3,31 @@
 [![CI](https://github.com/Rzq12/Kanban-Board/actions/workflows/ci.yml/badge.svg)](https://github.com/Rzq12/Kanban-Board/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Rzq12/Kanban-Board?sort=semver)](https://github.com/Rzq12/Kanban-Board/releases)
 
-Kanban board lokal untuk alur kerja "satu agent satu tiket". Ditulis dengan Go tanpa dependency: satu binary menyajikan UI dan API, dan semua data tersimpan di `data.json`.
+Kanban board lokal untuk alur kerja "satu agent satu tiket". Ditulis dengan Go: satu binary menyajikan UI dan API, dan semua data tersimpan di satu file SQLite (`kanban.db`). Driver-nya pure Go, jadi tidak butuh cgo atau server database.
 
 ## Instalasi
 
 Unduh arsip untuk OS-mu dari [halaman Releases](https://github.com/Rzq12/Kanban-Board/releases), ekstrak, lalu jalankan `kanban` (atau `kanban.exe`). Cocokkan arsipnya dengan `SHA256SUMS.txt` di rilis yang sama.
 
-Dari source (butuh Go 1.22 atau lebih baru):
+Dari source (butuh Go 1.26 atau lebih baru):
 
 ```powershell
 go run .
 ```
 
-Lalu buka http://127.0.0.1:8080. Opsi: `-addr 127.0.0.1:9000` untuk mengganti port, `-data path\ke\data.json` untuk memakai file data lain, `-version` untuk melihat versi. Untuk membuat satu binary: `go build -o kanban.exe .`
+Lalu buka http://127.0.0.1:8080. Opsi: `-addr 127.0.0.1:9000` untuk mengganti port, `-db path\ke\kanban.db` untuk memakai database lain, `-version` untuk melihat versi. Untuk membuat satu binary: `go build -o kanban.exe .`
+
+### Penyimpanan
+
+Data ada di tabel `workspaces`, `tickets`, `criteria`, dan `sessions`. Setiap perubahan hanya menulis tiket yang berubah dalam satu transaksi. Kalau penyimpanan gagal, request dijawab 500 dan board kembali ke isi database. Database memakai mode WAL, jadi untuk backup saat server berjalan gunakan `sqlite3 kanban.db ".backup backup.db"`, bukan menyalin file `.db` begitu saja. Database hanya boleh dibuka oleh satu proses server.
+
+Pindah dari v0.1/v0.2, yang masih memakai `data.json`. Hentikan server dulu, lalu jalankan sekali:
+
+```powershell
+kanban -db kanban.db -import data.json
+```
+
+Import hanya mau berjalan ke database yang belum berisi tiket.
 
 Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan.
 

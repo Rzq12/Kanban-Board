@@ -18,12 +18,21 @@ type testServer struct {
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "data.json")
+	path := filepath.Join(t.TempDir(), "kanban.db")
+	store := openTestStore(t, path)
+	return &testServer{t: t, h: newMux(store), path: path}
+}
+
+// openTestStore opens a store that is closed when the test ends; Windows cannot
+// remove the temp dir while the database file is still open.
+func openTestStore(t *testing.T, path string) *Store {
+	t.Helper()
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testServer{t: t, h: newMux(store), path: path}
+	t.Cleanup(func() { store.Close() })
+	return store
 }
 
 // do sends a request and decodes the JSON response into out (if non-nil).
@@ -171,19 +180,85 @@ func TestSessionsAndSubAgents(t *testing.T) {
 	}
 }
 
+// TestDataPersists checks that every field, criterion and session survives a
+// reopen of the database, after updates and deletes as well as inserts.
 func TestDataPersists(t *testing.T) {
 	s := newTestServer(t)
-	s.createTicket(map[string]any{"title": "Tersimpan"})
+	var ws Workspace
+	s.do("POST", "/api/workspaces", map[string]any{"name": "Kantor"}, &ws)
+	keep := s.createTicket(map[string]any{
+		"title": "Tersimpan", "risk": "high", "project": "api", "description": "spesifikasi",
+		"acceptance": []map[string]any{{"text": "a"}, {"text": "b", "done": true}},
+	})
+	gone := s.createTicket(map[string]any{"title": "Dihapus", "workspaceId": ws.ID})
+	var lead Session
+	s.do("POST", "/api/tickets/"+keep.ID+"/sessions", map[string]any{"agent": "claude"}, &lead)
+	s.do("POST", "/api/tickets/"+keep.ID+"/sessions", map[string]any{"agent": "codex", "parentId": lead.ID, "note": "ui"}, nil)
+	s.do("PATCH", "/api/sessions/"+lead.ID, map[string]any{"status": "stuck"}, nil)
+	s.do("DELETE", "/api/tickets/"+gone.ID, nil, nil)
 
-	store, err := openStore(s.path)
-	if err != nil {
+	var want Data
+	s.do("GET", "/api/state", nil, &want)
+	reopened := openTestStore(t, s.path)
+	wantJSON, _ := json.Marshal(want)
+	gotJSON, _ := json.Marshal(reopened.data)
+	if !bytes.Equal(wantJSON, gotJSON) {
+		t.Errorf("data berubah setelah dibuka ulang\nmau %s\ndapat %s", wantJSON, gotJSON)
+	}
+}
+
+func TestSaveFailureRollsBack(t *testing.T) {
+	store := openTestStore(t, filepath.Join(t.TempDir(), "kanban.db"))
+	store.data.Tickets = append(store.data.Tickets, &Ticket{
+		ID: "x", WorkspaceID: "personal", Title: "ok", Risk: "low", Status: "backlog",
+		Acceptance: []Criterion{}, Sessions: []*Session{},
+	})
+	if err := store.save(); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.data.Tickets) != 1 || store.data.Tickets[0].Title != "Tersimpan" {
-		t.Errorf("data tidak terbaca ulang dari file: %+v", store.data.Tickets)
+	store.data.Tickets[0].Status = "bogus" // violates the CHECK constraint
+	if err := store.save(); err == nil {
+		t.Fatal("save harus gagal untuk status yang tidak valid")
 	}
-	if _, err := os.Stat(s.path + ".tmp"); !os.IsNotExist(err) {
-		t.Errorf("file sementara tertinggal: %v", err)
+	if got := store.data.Tickets[0].Status; got != "backlog" {
+		t.Errorf("memori harus kembali ke isi database, status = %q", got)
+	}
+
+	var fk int
+	store.db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
+	if fk != 1 {
+		t.Error("foreign_keys harus aktif")
+	}
+}
+
+func TestImportJSON(t *testing.T) {
+	dir := t.TempDir()
+	legacy := filepath.Join(dir, "data.json")
+	os.WriteFile(legacy, []byte(`{
+		"workspaces": [{"id": "personal", "name": "Personal"}, {"id": "w2", "name": "Kantor"}],
+		"tickets": [{"id": "t1", "workspaceId": "w2", "project": "web", "title": "Lama", "risk": "medium",
+			"status": "testing", "order": 1, "acceptance": [{"text": "x", "done": true}],
+			"sessions": [{"id": "s1", "agent": "claude", "status": "running", "note": "",
+				"startedAt": "2026-12-01T10:00:00Z", "updatedAt": "2026-12-01T10:05:00Z"}],
+			"createdAt": "2026-12-01T10:00:00Z", "updatedAt": "2026-12-01T10:05:00Z"}]
+	}`), 0o644)
+
+	path := filepath.Join(dir, "kanban.db")
+	store := openTestStore(t, path)
+	if n, err := store.importJSON(legacy); err != nil || n != 1 {
+		t.Fatalf("import: n=%d err=%v", n, err)
+	}
+	if _, err := store.importJSON(legacy); err == nil {
+		t.Error("import kedua ke database yang sudah berisi harus ditolak")
+	}
+
+	reopened := openTestStore(t, path)
+	if len(reopened.data.Workspaces) != 2 || len(reopened.data.Tickets) != 1 {
+		t.Fatalf("hasil import: %+v", reopened.data)
+	}
+	tk := reopened.data.Tickets[0]
+	if tk.Status != "testing" || len(tk.Sessions) != 1 || !tk.Acceptance[0].Done || tk.Sessions[0].UpdatedAt.Minute() != 5 {
+		t.Errorf("tiket hasil import tidak lengkap: %+v", tk)
 	}
 }
 

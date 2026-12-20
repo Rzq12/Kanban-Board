@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -331,9 +330,7 @@ func (s *Store) callTool(name string, args json.RawMessage) (any, *rpcError) {
 	defer s.mu.Unlock()
 	out, err := tool.Run(s, args)
 	if err == nil && !tool.ReadOnly {
-		if err = s.save(); err != nil {
-			log.Printf("gagal menyimpan data: %v", err)
-		}
+		err = s.save()
 	}
 	// Tool failures go back as results with isError, so the model can read and react to them.
 	if err != nil {

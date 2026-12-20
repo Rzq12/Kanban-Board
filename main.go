@@ -12,9 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"os"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -80,46 +78,6 @@ func (t *Ticket) readyForDone() error {
 type Data struct {
 	Workspaces []Workspace `json:"workspaces"`
 	Tickets    []*Ticket   `json:"tickets"`
-}
-
-type Store struct {
-	mu   sync.Mutex
-	path string
-	data Data
-}
-
-func openStore(path string) (*Store, error) {
-	s := &Store{path: path}
-	raw, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return nil, err
-	default:
-		if err := json.Unmarshal(raw, &s.data); err != nil {
-			return nil, fmt.Errorf("baca %s: %w", path, err)
-		}
-	}
-	if len(s.data.Workspaces) == 0 {
-		s.data.Workspaces = []Workspace{{ID: "personal", Name: "Personal"}}
-	}
-	if s.data.Tickets == nil {
-		s.data.Tickets = []*Ticket{}
-	}
-	return s, s.save()
-}
-
-// save writes to a temp file first so a crash never leaves a half-written data file.
-func (s *Store) save() error {
-	raw, err := json.MarshalIndent(s.data, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
 }
 
 func (s *Store) ticket(id string) (*Ticket, error) {
@@ -192,16 +150,15 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 // handle runs fn under the store lock and persists the data after every write request.
-// Handlers validate before they mutate, so a rejected request leaves the data untouched.
+// Handlers validate before they mutate, so a rejected request leaves the data untouched;
+// a failed save rolls memory back to the database and answers 500.
 func (s *Store) handle(fn func(r *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		out, err := fn(r)
 		if err == nil && r.Method != http.MethodGet {
-			if err = s.save(); err != nil {
-				log.Printf("gagal menyimpan data: %v", err)
-			}
+			err = s.save()
 		}
 		if err != nil {
 			code := http.StatusInternalServerError
@@ -470,7 +427,8 @@ var version = "dev"
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "alamat server (default hanya bisa diakses dari komputer ini)")
-	dataPath := flag.String("data", "data.json", "file penyimpanan data")
+	dbPath := flag.String("db", "kanban.db", "file database SQLite")
+	importPath := flag.String("import", "", "pindahkan data.json dari v0.1/v0.2 ke database kosong, lalu keluar")
 	showVersion := flag.Bool("version", false, "tampilkan versi lalu keluar")
 	flag.Parse()
 
@@ -479,9 +437,19 @@ func main() {
 		return
 	}
 
-	store, err := openStore(*dataPath)
+	store, err := openStore(*dbPath)
 	if err != nil {
 		log.Fatal(err)
+	}
+	defer store.Close()
+
+	if *importPath != "" {
+		n, err := store.importJSON(*importPath)
+		if err != nil {
+			log.Fatalf("import gagal: %v", err)
+		}
+		log.Printf("%d tiket dari %s masuk ke %s", n, *importPath, *dbPath)
+		return
 	}
 
 	log.Printf("Kanban board %s jalan di http://%s", version, *addr)

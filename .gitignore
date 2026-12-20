@@ -1,4 +1,7 @@
 # Local data
+*.db
+*.db-shm
+*.db-wal
 data.json
 data.json.tmp
 

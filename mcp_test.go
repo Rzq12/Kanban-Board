@@ -186,10 +186,7 @@ func TestMCPAgentFlow(t *testing.T) {
 	}
 
 	// Writes made over MCP must reach the data file.
-	reopened, err := openStore(s.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reopened := openTestStore(t, s.path)
 	if got, _ := reopened.ticket(tk.ID); got == nil || got.Status != "done" {
 		t.Fatal("MCP changes were not persisted")
 	}

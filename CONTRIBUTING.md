@@ -56,7 +56,7 @@ Proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/) dengan tag
 
 - **PATCH** (`v0.1.1`): perbaikan bug saja.
 - **MINOR** (`v0.2.0`): fitur baru yang tetap kompatibel.
-- **MAJOR** (`v1.0.0`): perubahan yang merusak API atau format `data.json`.
+- **MAJOR** (`v1.0.0`): perubahan yang merusak API atau skema database tanpa migrasi otomatis.
 
 Selama masih `0.x`, API dianggap belum stabil.
 
