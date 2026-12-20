@@ -1,0 +1,63 @@
+# Kanban Board untuk agent
+
+[![CI](https://github.com/Rzq12/Kanban-Board/actions/workflows/ci.yml/badge.svg)](https://github.com/Rzq12/Kanban-Board/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Rzq12/Kanban-Board?sort=semver)](https://github.com/Rzq12/Kanban-Board/releases)
+
+Kanban board lokal untuk alur kerja "satu agent satu tiket". Ditulis dengan Go tanpa dependency: satu binary menyajikan UI dan API, dan semua data tersimpan di `data.json`.
+
+## Instalasi
+
+Unduh arsip untuk OS-mu dari [halaman Releases](https://github.com/Rzq12/Kanban-Board/releases), ekstrak, lalu jalankan `kanban` (atau `kanban.exe`). Cocokkan arsipnya dengan `SHA256SUMS.txt` di rilis yang sama.
+
+Dari source (butuh Go 1.22 atau lebih baru):
+
+```powershell
+go run .
+```
+
+Lalu buka http://127.0.0.1:8080. Opsi: `-addr 127.0.0.1:9000` untuk mengganti port, `-data path\ke\data.json` untuk memakai file data lain, `-version` untuk melihat versi. Untuk membuat satu binary: `go build -o kanban.exe .`
+
+Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan.
+
+## Alur kerja
+
+- **Kolom**: Backlog, In Progress, Pending, Testing, Done. Kartu bisa di-drag antar kolom.
+- **Tiket** berisi spec (hasil fase diskusi), acceptance criteria, label proyek, dan risk level.
+- **Review gate**: tiket baru bisa masuk Done kalau semua acceptance criteria sudah dicentang. Tiket berisiko medium/high juga harus ditandai *Approved*. Aturan ini dicek di server, jadi agent tidak bisa melewatinya lewat API.
+- **Sesi agent**: tiap tiket punya daftar sesi. Lead agent tidak punya parent, sedangkan sub-agent menunjuk parent-nya, misalnya Claude yang men-spawn Antigravity.
+- **Deteksi stuck**: sesi berstatus `stuck`, atau sesi `running` tanpa heartbeat lebih dari 15 menit, ditandai di kartu dan di "notch" (pil status di atas board). Notifikasi browser muncul kalau izinnya diberikan dengan mengklik notch.
+
+## API untuk agent
+
+Agent melapor lewat HTTP biasa. Contoh dengan PowerShell:
+
+```powershell
+# Mulai sesi lead agent di sebuah tiket (tiket di Backlog otomatis pindah ke In Progress)
+$s = Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/tickets/<ticketId>/sessions -ContentType application/json -Body '{"agent":"claude","note":"implementasi"}'
+
+# Sub-agent
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/tickets/<ticketId>/sessions -ContentType application/json -Body (@{agent="antigravity"; parentId=$s.id; note="UI"} | ConvertTo-Json)
+
+# Heartbeat / update status (running, stuck, done, failed)
+Invoke-RestMethod -Method Patch http://127.0.0.1:8080/api/sessions/$($s.id) -ContentType application/json -Body '{"note":"tes lulus","status":"done"}'
+
+# Pindahkan tiket ke Testing
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/tickets/<ticketId>/move -ContentType application/json -Body '{"status":"testing"}'
+```
+
+| Method | Path | Fungsi |
+|---|---|---|
+| GET | `/api/state` | Semua workspace dan tiket |
+| POST | `/api/workspaces` | `{name}` |
+| POST | `/api/tickets` | Buat tiket |
+| PUT | `/api/tickets/{id}` | Ubah tiket (sesi tidak ikut diubah) |
+| DELETE | `/api/tickets/{id}` | Hapus tiket |
+| POST | `/api/tickets/{id}/move` | `{status, order?}` |
+| POST | `/api/tickets/{id}/sessions` | `{agent, parentId?, note?}` |
+| PATCH | `/api/sessions/{id}` | `{status?, note?}`; panggilan kosong pun dihitung sebagai heartbeat |
+| DELETE | `/api/sessions/{id}` | Hapus sesi |
+| GET | `/api/version` | Versi server |
+
+## Kontribusi dan rilis
+
+Alur branch, format commit, dan cara merilis ada di [CONTRIBUTING.md](CONTRIBUTING.md). Riwayat perubahan ada di [CHANGELOG.md](CHANGELOG.md).

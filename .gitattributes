@@ -1,0 +1,3 @@
+# Store text files with LF so gofmt and CI behave the same on Windows and Linux.
+* text=auto eol=lf
+*.exe binary

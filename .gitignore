@@ -1,0 +1,17 @@
+# Local data
+data.json
+data.json.tmp
+
+# Build output
+*.exe
+/kanban
+/dist/
+
+# Test output
+coverage.out
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

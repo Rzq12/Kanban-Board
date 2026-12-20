@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace · Kanban</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="live-dot"></span>Workspace</div>
+      <nav>
+        <button type="button" data-view="board" class="active">Board</button>
+        <button type="button" data-view="sessions">Sessions</button>
+      </nav>
+      <p class="sidebar-foot">Data lokal · sesi dianggap stuck setelah <span id="stale-min"></span> menit tanpa heartbeat<br><span id="app-version"></span></p>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div id="ws-tabs" class="ws-tabs"></div>
+        <button type="button" id="add-ws" class="icon-btn" title="Workspace baru">+</button>
+        <select id="project-filter" aria-label="Filter proyek"></select>
+        <button type="button" id="notch" class="notch" title="Status agent"></button>
+        <input id="search" type="search" placeholder="Filter cards…" aria-label="Filter kartu">
+        <button type="button" id="new-card" class="primary">+ New card</button>
+        <button type="button" id="theme" class="icon-btn" title="Ganti tema">◐</button>
+      </header>
+      <section id="board" class="board"></section>
+      <section id="sessions-view" class="sessions-view" hidden></section>
+    </main>
+  </div>
+
+  <dialog id="ticket-dialog">
+    <form id="ticket-form">
+      <input name="title" class="title-input" placeholder="Judul tiket" required autocomplete="off">
+      <div class="field-row">
+        <label>Workspace<select name="workspaceId"></select></label>
+        <label>Proyek<input name="project" list="project-list" placeholder="unsorted" autocomplete="off"></label>
+        <label>Risk<select name="risk">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select></label>
+        <label>Status<select name="status"></select></label>
+      </div>
+      <datalist id="project-list"></datalist>
+
+      <label class="block">Spec / requirement
+        <textarea name="description" rows="5" placeholder="Hasil fase diskusi: apa yang dikerjakan agent, batasannya, dan konteks keputusan sebelumnya."></textarea>
+      </label>
+
+      <div class="block">
+        <div class="block-head">Acceptance criteria <span id="ac-progress" class="muted"></span></div>
+        <ul id="ac-list" class="ac-list"></ul>
+        <div class="inline-add">
+          <input id="ac-input" placeholder="Tambah kriteria, tekan Enter" autocomplete="off">
+          <button type="button" id="ac-add">Tambah</button>
+        </div>
+      </div>
+
+      <label class="approval">
+        <input type="checkbox" name="approved">
+        <span>Approved untuk Done <span id="approval-hint" class="muted"></span></span>
+      </label>
+
+      <div id="sessions-panel" class="block">
+        <div class="block-head">Sesi agent</div>
+        <ul id="session-list" class="session-list"></ul>
+        <div class="inline-add session-add">
+          <input id="session-agent" list="agent-list" placeholder="Agent (claude, antigravity…)" autocomplete="off">
+          <select id="session-parent" aria-label="Parent session"></select>
+          <input id="session-note" placeholder="Catatan / tugas" autocomplete="off">
+          <button type="button" id="session-start">Mulai sesi</button>
+        </div>
+        <datalist id="agent-list">
+          <option value="claude"><option value="antigravity"><option value="codex"><option value="gemini">
+        </datalist>
+      </div>
+
+      <p id="form-error" class="form-error" hidden></p>
+
+      <footer class="dialog-foot">
+        <button type="button" id="delete-ticket" class="danger">Hapus</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel">Batal</button>
+        <button type="submit" class="primary">Simpan</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
