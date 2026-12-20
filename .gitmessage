@@ -1,0 +1,13 @@
+
+# <type>(<scope>): <subject>
+#
+# type : feat | fix | docs | style | refactor | perf | test | build | ci | chore | revert
+# scope: board | api | sessions | ui | release ... (opsional)
+# subject: kalimat perintah, tanpa titik di akhir, maks ~50 karakter
+#   contoh: feat(sessions): tandai sesi stuck tanpa heartbeat
+#
+# Body (opsional): jelaskan KENAPA, bukan apa. Bungkus di 72 karakter.
+#
+# Footer (opsional):
+#   BREAKING CHANGE: <apa yang berubah dan cara migrasinya>
+#   Closes #123
