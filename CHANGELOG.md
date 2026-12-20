@@ -4,6 +4,8 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 
 - Endpoint MCP di `/mcp` (Streamable HTTP, JSON-RPC 2.0) dengan tool `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `set_criterion`, `move_ticket`, `start_session`, dan `update_session`. Agent tidak bisa memberi approval, menurunkan risiko, atau menghapus data lewat MCP.
@@ -21,5 +23,6 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 - HTTP API untuk agent: tiket, perpindahan kolom, sesi, dan heartbeat.
 - Endpoint `/api/version` dan flag `-version`.
 
-[Unreleased]: https://github.com/Rzq12/Kanban-Board/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Rzq12/Kanban-Board/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Rzq12/Kanban-Board/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Rzq12/Kanban-Board/releases/tag/v0.1.0
