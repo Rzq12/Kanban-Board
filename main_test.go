@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -270,5 +271,82 @@ func TestStaticAndVersion(t *testing.T) {
 	var v map[string]string
 	if code := s.do("GET", "/api/version", nil, &v); code != http.StatusOK || v["version"] == "" {
 		t.Errorf("version: status %d, body %v", code, v)
+	}
+}
+
+func TestTicketAIFields(t *testing.T) {
+	s := newTestServer(t)
+	d := s.createTicket(nil)
+	if d.AIAllowed || d.Repo != "" {
+		t.Fatalf("default: %+v", d)
+	}
+	tk := s.createTicket(map[string]any{"aiAllowed": true, "repo": " Rzq12/money-app "})
+	if !tk.AIAllowed || tk.Repo != "Rzq12/money-app" {
+		t.Fatalf("dapat %+v", tk)
+	}
+	var e map[string]string
+	code := s.do("POST", "/api/tickets", map[string]any{"workspaceId": "personal", "title": "x", "repo": "bukan repo"}, &e)
+	if code != http.StatusBadRequest || e["error"] != "repo harus berformat owner/name" {
+		t.Fatalf("status %d %v", code, e)
+	}
+}
+
+// schemaV1 is the schema v0.3.0 shipped with, before aiAllowed and repo existed.
+const schemaV1 = `
+CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE tickets (
+	id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), project TEXT NOT NULL,
+	title TEXT NOT NULL, description TEXT NOT NULL,
+	risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high')), approved INTEGER NOT NULL,
+	status TEXT NOT NULL CHECK (status IN ('backlog', 'in_progress', 'pending', 'testing', 'done')),
+	ord REAL NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX tickets_board ON tickets(workspace_id, status, ord);
+CREATE TABLE criteria (
+	ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+	text TEXT NOT NULL, done INTEGER NOT NULL, PRIMARY KEY (ticket_id, position)
+);
+CREATE TABLE sessions (
+	id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+	position INTEGER NOT NULL, parent_id TEXT NOT NULL, agent TEXT NOT NULL, status TEXT NOT NULL,
+	note TEXT NOT NULL, started_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX sessions_ticket ON sessions(ticket_id, position);
+INSERT INTO workspaces VALUES ('personal', 'Personal', 0);
+INSERT INTO tickets VALUES ('old1', 'personal', 'api', 'Tiket lama', 'spec', 'low', 0, 'backlog', 1,
+	'2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z');
+PRAGMA user_version = 1;
+`
+
+func TestMigrateV1KeepsTickets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kanban.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	store := openTestStore(t, path)
+	if len(store.data.Tickets) != 1 {
+		t.Fatalf("tiket lama hilang: %d", len(store.data.Tickets))
+	}
+	old := *store.data.Tickets[0]
+	if old.Title != "Tiket lama" || old.AIAllowed || old.Repo != "" {
+		t.Fatalf("tiket lama: %+v", old)
+	}
+
+	s := &testServer{t: t, h: newMux(store), path: path}
+	body := map[string]any{"workspaceId": "personal", "title": "Tiket lama", "project": "api", "description": "spec",
+		"risk": "low", "status": "backlog", "aiAllowed": true, "repo": "Rzq12/test123"}
+	if code := s.do("PUT", "/api/tickets/old1", body, nil); code != http.StatusOK {
+		t.Fatalf("PUT status %d", code)
+	}
+	store.Close()
+	reopened := openTestStore(t, path)
+	if got := reopened.data.Tickets[0]; !got.AIAllowed || got.Repo != "Rzq12/test123" {
+		t.Fatalf("setelah dibuka ulang: %+v", got)
 	}
 }
