@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -54,6 +55,8 @@ type Ticket struct {
 	Acceptance  []Criterion `json:"acceptance"`
 	Risk        string      `json:"risk"`
 	Approved    bool        `json:"approved"`
+	AIAllowed   bool        `json:"aiAllowed"`
+	Repo        string      `json:"repo"`
 	Status      string      `json:"status"`
 	Order       float64     `json:"order"`
 	Sessions    []*Session  `json:"sessions"`
@@ -185,12 +188,21 @@ type ticketInput struct {
 	Acceptance  []Criterion `json:"acceptance"`
 	Risk        string      `json:"risk"`
 	Approved    bool        `json:"approved"`
+	AIAllowed   bool        `json:"aiAllowed"`
+	Repo        string      `json:"repo"`
 	Status      string      `json:"status"`
 }
+
+// validRepo is a GitHub repository written as owner/name.
+var validRepo = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
 func (s *Store) normalize(in *ticketInput) error {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Project = strings.TrimSpace(in.Project)
+	in.Repo = strings.TrimSpace(in.Repo)
+	if in.Repo != "" && !validRepo.MatchString(in.Repo) {
+		return bad("repo harus berformat owner/name")
+	}
 	if in.Title == "" {
 		return bad("judul wajib diisi")
 	}
@@ -230,6 +242,8 @@ func (in ticketInput) apply(t *Ticket) {
 	t.Acceptance = in.Acceptance
 	t.Risk = in.Risk
 	t.Approved = in.Approved
+	t.AIAllowed = in.AIAllowed
+	t.Repo = in.Repo
 	t.Status = in.Status
 }
 

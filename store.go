@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE workspaces (
@@ -34,6 +34,8 @@ CREATE TABLE tickets (
 	description  TEXT NOT NULL,
 	risk         TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high')),
 	approved     INTEGER NOT NULL,
+	ai_allowed   INTEGER NOT NULL DEFAULT 0,
+	repo         TEXT NOT NULL DEFAULT '',
 	status       TEXT NOT NULL CHECK (status IN ('backlog', 'in_progress', 'pending', 'testing', 'done')),
 	ord          REAL NOT NULL,
 	created_at   TEXT NOT NULL,
@@ -60,6 +62,12 @@ CREATE TABLE sessions (
 );
 CREATE INDEX sessions_ticket ON sessions(ticket_id, position);
 `
+
+// migrations[i] moves a database from schema version i+1 to i+2.
+var migrations = []string{
+	`ALTER TABLE tickets ADD COLUMN ai_allowed INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN repo TEXT NOT NULL DEFAULT '';`,
+}
 
 type Store struct {
 	mu    sync.Mutex
@@ -130,8 +138,16 @@ func (s *Store) migrate() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return err
+	if v == 0 {
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+	} else {
+		for _, m := range migrations[v-1:] {
+			if _, err := tx.Exec(m); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
@@ -165,7 +181,7 @@ func (s *Store) load() error {
 	rows.Close()
 
 	byID := map[string]*Ticket{}
-	rows, err = s.db.Query(`SELECT id, workspace_id, project, title, description, risk, approved, status, ord, created_at, updated_at
+	rows, err = s.db.Query(`SELECT id, workspace_id, project, title, description, risk, approved, ai_allowed, repo, status, ord, created_at, updated_at
 		FROM tickets ORDER BY created_at, id`)
 	if err != nil {
 		return err
@@ -174,7 +190,7 @@ func (s *Store) load() error {
 		t := &Ticket{Acceptance: []Criterion{}, Sessions: []*Session{}}
 		var created, updated string
 		if err := rows.Scan(&t.ID, &t.WorkspaceID, &t.Project, &t.Title, &t.Description, &t.Risk, &t.Approved,
-			&t.Status, &t.Order, &created, &updated); err != nil {
+			&t.AIAllowed, &t.Repo, &t.Status, &t.Order, &created, &updated); err != nil {
 			rows.Close()
 			return err
 		}
@@ -279,13 +295,13 @@ func (s *Store) write(next snapshot) error {
 
 func writeTicket(tx *sql.Tx, t *Ticket) error {
 	if _, err := tx.Exec(`INSERT INTO tickets
-		(id, workspace_id, project, title, description, risk, approved, status, ord, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, workspace_id, project, title, description, risk, approved, ai_allowed, repo, status, ord, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			workspace_id = excluded.workspace_id, project = excluded.project, title = excluded.title,
 			description = excluded.description, risk = excluded.risk, approved = excluded.approved,
-			status = excluded.status, ord = excluded.ord, updated_at = excluded.updated_at`,
-		t.ID, t.WorkspaceID, t.Project, t.Title, t.Description, t.Risk, t.Approved, t.Status, t.Order,
+			ai_allowed = excluded.ai_allowed, repo = excluded.repo, status = excluded.status, ord = excluded.ord, updated_at = excluded.updated_at`,
+		t.ID, t.WorkspaceID, t.Project, t.Title, t.Description, t.Risk, t.Approved, t.AIAllowed, t.Repo, t.Status, t.Order,
 		formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		return err
 	}

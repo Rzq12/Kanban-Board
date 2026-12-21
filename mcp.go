@@ -157,7 +157,31 @@ type mcpTool struct {
 	Description string
 	Schema      map[string]any
 	ReadOnly    bool
-	Run         func(s *Store, args json.RawMessage) (any, error)
+	// Target names the ticket a write tool acts on; callTool refuses it unless
+	// a human allowed AI work on that ticket. Nil means not bound to a ticket.
+	Target func(s *Store, args json.RawMessage) (*Ticket, error)
+	Run    func(s *Store, args json.RawMessage) (any, error)
+}
+
+// targetByID reads the ticket id from the given argument.
+func targetByID(field string) func(s *Store, args json.RawMessage) (*Ticket, error) {
+	return func(s *Store, args json.RawMessage) (*Ticket, error) {
+		var in map[string]json.RawMessage
+		var id string
+		if err := json.Unmarshal(args, &in); err != nil || json.Unmarshal(in[field], &id) != nil {
+			return nil, bad("argumen tidak valid")
+		}
+		return s.ticket(id)
+	}
+}
+
+func targetBySession(s *Store, args json.RawMessage) (*Ticket, error) {
+	var in struct{ ID string }
+	if err := json.Unmarshal(args, &in); err != nil {
+		return nil, bad("argumen tidak valid")
+	}
+	t, _, err := s.session(in.ID)
+	return t, err
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -184,7 +208,7 @@ var ticketStatuses = []string{"backlog", "in_progress", "pending", "testing", "d
 var mcpTools = []mcpTool{
 	{
 		Name:        "get_board",
-		Description: "Lihat workspace dan tiket di board. Semua filter opsional.",
+		Description: "Lihat workspace dan tiket di board. Semua filter opsional. Hanya tiket dengan aiAllowed true yang boleh dikerjakan agent.",
 		ReadOnly:    true,
 		Schema: obj(map[string]any{
 			"workspaceId": str("hanya tiket di workspace ini"),
@@ -195,7 +219,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "get_ticket",
-		Description: "Detail satu tiket: spesifikasi, acceptance criteria, risiko, approval, dan sesi agent.",
+		Description: "Detail satu tiket: spesifikasi, acceptance criteria, risiko, approval, izin AI (aiAllowed), repo, dan sesi agent. Tiket dengan aiAllowed false hanya boleh dibaca.",
 		ReadOnly:    true,
 		Schema:      obj(map[string]any{"id": str("id tiket")}, "id"),
 		Run: func(s *Store, args json.RawMessage) (any, error) {
@@ -208,7 +232,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "create_ticket",
-		Description: "Buat tiket baru. Tulis spesifikasi dan acceptance criteria yang jelas: itu rencana kerja untuk agent yang mengerjakannya.",
+		Description: "Buat tiket baru, selalu tanpa izin AI: manusia yang memberi izin lewat board. Tulis spesifikasi dan acceptance criteria yang jelas: itu rencana kerja untuk agent yang mengerjakannya.",
 		Schema: obj(map[string]any{
 			"title":       str("judul tiket"),
 			"workspaceId": str("default: workspace pertama"),
@@ -222,6 +246,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "update_ticket",
+		Target:      targetByID("id"),
 		Description: "Ubah judul, project, spesifikasi, atau tambah acceptance criteria. Risiko hanya bisa dinaikkan; approval hanya dari board.",
 		Schema: obj(map[string]any{
 			"id":            str("id tiket"),
@@ -235,6 +260,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "set_criterion",
+		Target:      targetByID("ticketId"),
 		Description: "Tandai satu acceptance criterion terpenuhi atau belum.",
 		Schema: obj(map[string]any{
 			"ticketId": str("id tiket"),
@@ -245,6 +271,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "move_ticket",
+		Target:      targetByID("id"),
 		Description: "Pindahkan tiket ke kolom lain. Done ditolak kalau review gate belum lolos.",
 		Schema: obj(map[string]any{
 			"id":     str("id tiket"),
@@ -260,6 +287,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "start_session",
+		Target:      targetByID("ticketId"),
 		Description: "Catat bahwa agent mulai mengerjakan tiket. Tiket di backlog otomatis pindah ke in_progress. Simpan id sesi yang dikembalikan.",
 		Schema: obj(map[string]any{
 			"ticketId": str("id tiket"),
@@ -277,6 +305,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "update_session",
+		Target:      targetBySession,
 		Description: "Heartbeat sesi: perbarui catatan atau status. Panggil rutin supaya sesi tidak ditandai stuck.",
 		Schema: obj(map[string]any{
 			"id":     str("id sesi"),
@@ -328,7 +357,17 @@ func (s *Store) callTool(name string, args json.RawMessage) (any, *rpcError) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out, err := tool.Run(s, args)
+	var out any
+	var err error
+	if tool.Target != nil {
+		var t *Ticket
+		if t, err = tool.Target(s, args); err == nil && !t.AIAllowed {
+			err = apiError{http.StatusForbidden, "tiket ini tidak boleh dikerjakan AI"}
+		}
+	}
+	if err == nil {
+		out, err = tool.Run(s, args)
+	}
 	if err == nil && !tool.ReadOnly {
 		err = s.save()
 	}
@@ -410,6 +449,7 @@ func toolUpdateTicket(s *Store, args json.RawMessage) (any, error) {
 	next := ticketInput{
 		WorkspaceID: t.WorkspaceID, Project: t.Project, Title: t.Title, Description: t.Description,
 		Acceptance: append([]Criterion{}, t.Acceptance...), Risk: t.Risk, Approved: t.Approved, Status: t.Status,
+		AIAllowed: t.AIAllowed, Repo: t.Repo,
 	}
 	if in.Title != nil {
 		next.Title = *in.Title
