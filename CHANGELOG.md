@@ -4,6 +4,10 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+
+- `Dockerfile` (multi-stage, image distroless nonroot) untuk menjalankan board di container. Server mendengarkan di `0.0.0.0:8080` dan menyimpan database di volume `/data`.
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed

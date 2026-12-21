@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+*.db
+*.db-shm
+*.db-wal
+data.json
+dist/
+*.exe
+/kanban
+coverage.out
