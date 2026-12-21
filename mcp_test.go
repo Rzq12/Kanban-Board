@@ -133,6 +133,11 @@ func TestMCPAgentFlow(t *testing.T) {
 	if tk.WorkspaceID != "personal" || tk.Status != "backlog" || len(tk.Acceptance) != 2 {
 		t.Fatalf("create_ticket = %+v", tk)
 	}
+	// The human grants AI permission on the board before an agent may work on it.
+	tk.AIAllowed = true
+	if code := s.do("PUT", "/api/tickets/"+tk.ID, tk, nil); code != http.StatusOK {
+		t.Fatalf("allow AI: %d", code)
+	}
 
 	var lead, sub Session
 	s.tool("start_session", map[string]any{"ticketId": tk.ID, "agent": "claude"}, &lead)
@@ -189,5 +194,62 @@ func TestMCPAgentFlow(t *testing.T) {
 	reopened := openTestStore(t, s.path)
 	if got, _ := reopened.ticket(tk.ID); got == nil || got.Status != "done" {
 		t.Fatal("MCP changes were not persisted")
+	}
+}
+
+const refusedAI = "tiket ini tidak boleh dikerjakan AI"
+
+func TestMCPRefusesTicketsWithoutAI(t *testing.T) {
+	s := newTestServer(t)
+	off := s.createTicket(map[string]any{"acceptance": []map[string]any{{"text": "a"}}})
+	var se Session
+	s.do("POST", "/api/tickets/"+off.ID+"/sessions", map[string]any{"agent": "manusia"}, &se)
+
+	for _, c := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"update_ticket", map[string]any{"id": off.ID, "title": "x"}},
+		{"set_criterion", map[string]any{"ticketId": off.ID, "index": 0, "done": true}},
+		{"move_ticket", map[string]any{"id": off.ID, "status": "testing"}},
+		{"start_session", map[string]any{"ticketId": off.ID, "agent": "claude"}},
+		{"update_session", map[string]any{"id": se.ID, "note": "heartbeat"}},
+	} {
+		r := s.tool(c.name, c.args, nil)
+		if !r.IsError || r.Content[0].Text != refusedAI {
+			t.Errorf("%s: %+v", c.name, r)
+		}
+	}
+
+	var got Ticket
+	reopened := openTestStore(t, s.path)
+	if tk, _ := reopened.ticket(off.ID); tk.Title != "Tiket" || tk.Status != "in_progress" || len(tk.Sessions) != 1 || tk.Acceptance[0].Done {
+		t.Fatalf("tiket berubah: %+v", tk)
+	}
+	if r := s.tool("get_ticket", map[string]any{"id": off.ID}, &got); r.IsError || got.ID != off.ID {
+		t.Fatalf("get_ticket harus tetap bisa membaca: %+v", r)
+	}
+	if !strings.Contains(r0(s.tool("get_ticket", map[string]any{"id": off.ID}, nil)), `"aiAllowed": false`) {
+		t.Fatal("get_ticket harus menyertakan aiAllowed")
+	}
+}
+
+func r0(r toolReply) string { return r.Content[0].Text }
+
+func TestMCPCannotGrantAI(t *testing.T) {
+	s := newTestServer(t)
+	var made Ticket
+	s.tool("create_ticket", map[string]any{"title": "Buatan agent", "aiAllowed": true, "repo": "a/b"}, &made)
+	if made.ID == "" || made.AIAllowed {
+		t.Fatalf("create_ticket via MCP harus tanpa izin AI: %+v", made)
+	}
+
+	on := s.createTicket(map[string]any{"aiAllowed": true, "repo": "Rzq12/test123"})
+	var upd Ticket
+	if r := s.tool("update_ticket", map[string]any{"id": on.ID, "title": "Judul baru"}, &upd); r.IsError {
+		t.Fatalf("update_ticket: %s", r0(r))
+	}
+	if upd.Title != "Judul baru" || !upd.AIAllowed || upd.Repo != "Rzq12/test123" {
+		t.Fatalf("update_ticket mengubah izin atau repo: %+v", upd)
 	}
 }

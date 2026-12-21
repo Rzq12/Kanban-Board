@@ -99,6 +99,8 @@ claude mcp add --transport http kanban http://127.0.0.1:8080/mcp
 | `start_session` | Mulai sesi agent, `parentId` untuk sub-agent |
 | `update_session` | Heartbeat, catatan, dan status sesi |
 
+Agent hanya boleh mengubah tiket yang dicentang **Boleh dikerjakan AI** di board. Untuk tiket lain, semua tool yang mengubah data menjawab `tiket ini tidak boleh dikerjakan AI`; membaca tetap boleh. Tiket yang dibuat agent lewat `create_ticket` selalu tanpa centang ini.
+
 Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan risiko tiket, dan tidak bisa menghapus apa pun. Ketiganya hanya bisa dilakukan manusia di board. Request yang membawa header `Origin` dari situs lain ditolak (403).
 
 Server ini belum punya autentikasi. Biarkan tetap di `127.0.0.1`, lalu akses dari mesin lain lewat SSH tunnel atau Tailscale.
