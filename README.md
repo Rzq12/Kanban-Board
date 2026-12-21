@@ -105,6 +105,47 @@ Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan
 
 Server ini belum punya autentikasi. Biarkan tetap di `127.0.0.1`, lalu akses dari mesin lain lewat SSH tunnel atau Tailscale.
 
+## AI runner
+
+Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Code. Tiket tanpa centang tidak disentuh: runner tidak mengambilnya, dan MCP menolak setiap perubahan dari agent.
+
+- **Repo GitHub** (`owner/name`) di form menentukan tempat agent bekerja. Hasilnya branch `ai/<id>-<judul>` dan PR, lalu tiket pindah ke Testing. Merge tetap kamu yang lakukan.
+- Tanpa repo, agent menulis hasilnya (riset, dokumen, rencana) di tiket lalu memindahkannya ke Pending.
+- Runner memeriksa board setiap menit dan mengerjakan satu tiket sekaligus, maksimal 60 menit per tiket.
+- Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability. Agent hanya bisa menjangkau board lewat MCP, GitHub, dan internet.
+- Mencabut centang di tengah jalan menghentikan container dalam ±1 menit.
+- Tiket yang gagal atau dihentikan berakhir di Pending dengan catatan penyebabnya di sesi. Runner tidak mengulangnya sampai kamu memindahkannya kembali ke Backlog.
+
+### Pemasangan (Linux, user yang ada di grup `docker`)
+
+1. Token Claude: jalankan `claude setup-token` dan simpan hasilnya.
+2. Token GitHub: buat [fine-grained PAT](https://github.com/settings/personal-access-tokens/new) yang hanya mencakup repo yang boleh disentuh agent, dengan izin *Contents* dan *Pull requests* read/write. Daftar repo di token ini adalah batas kerja agent.
+3. Lindungi branch default di repo-repo itu (wajib lewat PR), supaya agent tidak bisa push langsung.
+4. Pasang:
+
+```sh
+docker build -t kanban-sandbox:latest runner/sandbox
+go build -o ~/.local/bin/kanban-runner ./runner
+mkdir -p ~/.config/kanban-runner ~/.config/systemd/user
+install -m 600 /dev/null ~/.config/kanban-runner/env   # isi: lihat di bawah
+cp runner/kanban-runner.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now kanban-runner
+loginctl enable-linger "$USER"   # supaya tetap jalan tanpa login
+```
+
+Isi `~/.config/kanban-runner/env`:
+
+```sh
+BOARD_URL=https://kanban.example.com
+BOARD_USER=...
+BOARD_PASS=...
+GH_TOKEN=github_pat_...
+CLAUDE_CODE_OAUTH_TOKEN=...
+# opsional: SANDBOX_IMAGE=kanban-sandbox:latest TIMEOUT=60m POLL=60s
+```
+
+Log: `journalctl --user -u kanban-runner -f`.
+
 ## Kontribusi dan rilis
 
 Alur branch, format commit, dan cara merilis ada di [CONTRIBUTING.md](CONTRIBUTING.md). Riwayat perubahan ada di [CHANGELOG.md](CHANGELOG.md).

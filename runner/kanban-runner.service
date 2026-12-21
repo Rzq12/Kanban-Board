@@ -1,0 +1,15 @@
+[Unit]
+Description=Kanban runner: kerjakan tiket yang boleh dikerjakan AI
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/kanban-runner/env
+ExecStart=%h/.local/bin/kanban-runner
+Restart=on-failure
+RestartSec=10
+# Give a running sandbox time to stop and its ticket time to be parked.
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
