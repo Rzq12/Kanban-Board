@@ -149,3 +149,27 @@ Log ke journald.
   - tiket kecil di repo uji (misalnya `Rzq12/test123`) sampai menghasilkan PR
   - tiket tanpa centang yang tidak tersentuh
   - pencabutan centang di tengah jalan
+
+## Perubahan 2026-12-21: sandbox tanpa token tulis (disetujui pengguna, opsi A)
+
+**Kenapa.** Di GitHub, izin push dan izin merge adalah izin yang sama (*Contents: write*). Branch protection tidak tersedia untuk repo private di akun gratis, dan mewajibkan approval juga akan mengunci merge oleh pemilik repo sendiri. Jadi agent yang memegang token tulis selalu bisa merge atau push ke `main`.
+
+**Yang berubah.**
+
+- **Sandbox hanya menerima token read-only.** `GH_READ_TOKEN` (fine-grained, *Contents: read*) diteruskan dengan nama ke container dan dipakai sebagai `GH_TOKEN` di dalamnya. Token tulis (`GH_TOKEN` runner) tidak pernah masuk ke container.
+- **Agent hanya commit secara lokal** di branch kerja, lalu menulis judul dan deskripsi PR di `/work/out/pr.md`. Baris pertama adalah judul, sisanya deskripsi.
+- **Entrypoint membuat bundle.** Setelah Claude selesai, entrypoint membuat `/work/out/repo.bundle` dari branch kerja, tapi hanya kalau ada commit baru dibanding branch default. Exit code Claude dipertahankan.
+- **Runner mengambil hasil dari container.** Container tidak lagi `--rm`. Setelah container keluar, runner menyalin `/work/out` lewat `docker cp`, lalu menghapus container.
+- **Runner menerbitkan PR**, tapi hanya kalau run selesai normal (exit 0, tidak timeout, izin tidak dicabut) dan bundle-nya ada:
+  - push branch dari bundle dengan token tulis, lewat credential helper yang membaca token dari env, jadi token tidak muncul di argumen proses
+  - buka PR dengan `gh pr create`
+  - catat URL PR di sesi baru bernama `kanban-runner`
+  - pindahkan tiket ke `testing` kalau belum ada di sana
+- **Kalau push atau PR gagal,** tiket diparkir di `pending` dengan catatan penyebabnya.
+- **Tanpa bundle** (tidak ada perubahan, atau tiket tanpa repo), alurnya tetap seperti sebelumnya.
+- **Env runner:**
+  - `GH_TOKEN`: fine-grained, *Contents* dan *Pull requests* read/write. Hanya dipakai runner.
+  - `GH_READ_TOKEN`: fine-grained, *Contents* read-only. Untuk sandbox.
+  - Keduanya dibatasi ke repo yang sama.
+
+Dengan ini agent secara teknis tidak bisa push, merge, atau menghapus apa pun di GitHub. Branch protection tetap disarankan kalau tersedia, tapi bukan lagi pengaman utama.
