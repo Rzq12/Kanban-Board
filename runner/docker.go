@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,17 +15,19 @@ import (
 // dockerSandbox runs each job in a throwaway container with no host volumes,
 // no docker socket and no capabilities. Secrets reach the container as
 // "-e NAME" so their values never show up in the process list. The sandbox
-// gets only the read-only GitHub token; the runner keeps the write token.
+// gets no GitHub token at all: the runner clones the repo on the host and
+// copies it in, and publishes the result afterwards.
 type dockerSandbox struct {
 	Image   string
 	Network string // dedicated network, so a host firewall can confine sandboxes
 	Timeout time.Duration
+	Remote  func(repo string) string // where to clone from; default GitHub
 }
 
 const containerPrefix = "kanban-ai-"
 
 func (d dockerSandbox) args(j Job) []string {
-	a := []string{"run", "--name", containerPrefix + j.TicketID}
+	a := []string{"create", "--name", containerPrefix + j.TicketID}
 	if d.Network != "" {
 		a = append(a, "--network", d.Network)
 	}
@@ -32,7 +35,7 @@ func (d dockerSandbox) args(j Job) []string {
 		"--memory", "4g", "--cpus", "2", "--pids-limit", "512",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"-e", "TICKET_ID="+j.TicketID, "-e", "REPO="+j.Repo, "-e", "BRANCH="+j.Branch, "-e", "TICKET_TITLE="+j.Title,
-		"-e", "BOARD_URL", "-e", "BOARD_USER", "-e", "BOARD_PASS", "-e", "GH_READ_TOKEN", "-e", "CLAUDE_CODE_OAUTH_TOKEN",
+		"-e", "BOARD_URL", "-e", "BOARD_USER", "-e", "BOARD_PASS", "-e", "CLAUDE_CODE_OAUTH_TOKEN",
 		d.Image,
 	)
 }
@@ -44,7 +47,12 @@ func (d dockerSandbox) Start(ctx context.Context, j Job) <-chan Result {
 		exec.Command("docker", "rm", "-f", name).Run() // leftover from an earlier run of this ticket
 		ctx, cancel := context.WithTimeout(ctx, d.Timeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "docker", d.args(j)...)
+		if err := d.prepare(ctx, j, name); err != nil {
+			exec.Command("docker", "rm", "-f", name).Run()
+			done <- Result{Err: err, ExitCode: -1}
+			return
+		}
+		cmd := exec.CommandContext(ctx, "docker", "start", "--attach", name)
 		// Killing the docker CLI would leave the container running: stop the container instead.
 		cmd.Cancel = func() error { d.Kill(j.TicketID); return nil }
 		cmd.WaitDelay = 30 * time.Second
@@ -67,6 +75,33 @@ func (d dockerSandbox) Start(ctx context.Context, j Job) <-chan Result {
 		done <- res
 	}()
 	return done
+}
+
+// prepare creates the container and, for a ticket with a repo, clones it on
+// the host and copies it to /work/repo, owned by the sandbox user.
+func (d dockerSandbox) prepare(ctx context.Context, j Job, name string) error {
+	if out, err := exec.CommandContext(ctx, "docker", d.args(j)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker create: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if j.Repo == "" {
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "kanban-clone-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	remote := githubRemote
+	if d.Remote != nil {
+		remote = d.Remote
+	}
+	if err := cloneRepo(ctx, remote(j.Repo), filepath.Join(tmp, "repo")); err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "docker", "cp", "--archive", filepath.Join(tmp, "repo"), name+":/work/repo").CombinedOutput(); err != nil {
+		return fmt.Errorf("docker cp: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (d dockerSandbox) Kill(ticketID string) {

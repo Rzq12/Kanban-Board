@@ -173,3 +173,5 @@ Log ke journald.
   - Keduanya dibatasi ke repo yang sama.
 
 Dengan ini agent secara teknis tidak bisa push, merge, atau menghapus apa pun di GitHub. Branch protection tetap disarankan kalau tersedia, tapi bukan lagi pengaman utama.
+
+**Revisi (masih 2026-12-21).** Pengguna memilih memakai token GitHub yang sudah ada (classic PAT dengan scope luas) dan tidak membuat token read-only. Supaya token itu tidak masuk ke sandbox, runner yang meng-clone repo di host (lewat credential helper, jadi token tidak tersimpan di clone), lalu menyalinnya ke `/work/repo` dengan `docker cp --archive` sebelum container dijalankan (`docker create`, lalu `docker start --attach`). Sandbox tidak menerima token GitHub apa pun, dan `GH_READ_TOKEN` tidak dipakai.

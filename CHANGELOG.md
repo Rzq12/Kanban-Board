@@ -6,7 +6,7 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ### Changed
 
-- Sandbox AI runner hanya menerima token GitHub read-only (`GH_READ_TOKEN`). Agent commit secara lokal, dan runner yang push branch serta membuka PR dengan token tulis yang tidak pernah masuk ke sandbox. Env baru `GH_READ_TOKEN` wajib diisi.
+- Sandbox AI runner tidak lagi menerima token GitHub. Runner meng-clone repo di host dan menyalinnya ke sandbox; agent hanya commit secara lokal, lalu runner yang push branch `ai/...` dan membuka PR.
 
 ### Added
 

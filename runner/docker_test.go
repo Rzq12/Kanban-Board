@@ -22,10 +22,10 @@ func TestDockerArgsKeepSecretsOut(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"run --name kanban-ai-abc", "--memory 4g", "--cpus 2", "--pids-limit 512",
+		"create --name kanban-ai-abc", "--memory 4g", "--cpus 2", "--pids-limit 512",
 		"--cap-drop ALL", "--security-opt no-new-privileges",
 		"-e TICKET_ID=abc", "-e REPO=Rzq12/test123", "-e BRANCH=ai/abc-judul", "-e TICKET_TITLE=Judul",
-		"-e BOARD_URL", "-e BOARD_USER", "-e BOARD_PASS", "-e GH_READ_TOKEN", "-e CLAUDE_CODE_OAUTH_TOKEN",
+		"-e BOARD_URL", "-e BOARD_USER", "-e BOARD_PASS", "-e CLAUDE_CODE_OAUTH_TOKEN",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("argumen tidak memuat %q: %s", want, joined)
@@ -38,8 +38,8 @@ func TestDockerArgsKeepSecretsOut(t *testing.T) {
 		if a == "--rm" {
 			t.Fatal("container harus tetap ada sampai hasilnya disalin")
 		}
-		if strings.HasPrefix(a, "GH_TOKEN") && i > 0 && args[i-1] == "-e" {
-			t.Fatalf("token tulis tidak boleh masuk sandbox: %s", joined)
+		if strings.HasPrefix(a, "GH_") && i > 0 && args[i-1] == "-e" {
+			t.Fatalf("token GitHub tidak boleh masuk sandbox: %s", joined)
 		}
 		if a == "-v" || a == "--volume" || a == "--mount" || a == "--privileged" || strings.Contains(a, "docker.sock") {
 			t.Fatalf("sandbox tidak boleh punya volume host atau hak istimewa: %s", joined)

@@ -2,11 +2,9 @@
 # Prepares the workspace for one ticket, then hands over to Claude Code.
 set -euo pipefail
 
-: "${TICKET_ID:?}" "${BOARD_URL:?}" "${BOARD_USER:?}" "${BOARD_PASS:?}" "${GH_READ_TOKEN:?}" "${CLAUDE_CODE_OAUTH_TOKEN:?}"
-# Read-only token: the agent can clone but not push, merge or delete. The
-# runner pushes the branch and opens the PR from the bundle written below.
-export GH_TOKEN="$GH_READ_TOKEN"
-unset GH_READ_TOKEN
+: "${TICKET_ID:?}" "${BOARD_URL:?}" "${BOARD_USER:?}" "${BOARD_PASS:?}" "${CLAUDE_CODE_OAUTH_TOKEN:?}"
+# No GitHub token in here: the runner cloned the repo into /work/repo on the
+# host, and it pushes the branch and opens the PR from the bundle written below.
 export REPO="${REPO:-}" BRANCH="${BRANCH:-}" TICKET_TITLE="${TICKET_TITLE:-}"
 
 # The agent is told to use the board through MCP only. The password moves from
@@ -21,8 +19,7 @@ unset BOARD_PASS auth
 mkdir -p /work/out
 cd /work
 if [ -n "$REPO" ]; then
-  git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-  git clone --quiet "https://github.com/$REPO.git" repo
+  [ -d /work/repo/.git ] || { echo "repo tidak disiapkan runner di /work/repo" >&2; exit 2; }
   cd repo
   git checkout -q -b "$BRANCH"
   git config user.name "Claude (kanban runner)"

@@ -115,7 +115,7 @@ Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Cod
 - Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability.
 - Batasan yang perlu kamu tahu:
   - Agent memegang kredensial basic auth board (di konfigurasi MCP-nya). Prompt melarangnya memakai REST API, tapi itu bukan penghalang teknis: agent yang terkecoh, misalnya oleh teks di tiket atau repo, bisa memakai REST untuk mengubah tiket lain.
-  - Agent hanya memegang token GitHub **read-only** (untuk clone), jadi secara teknis ia tidak bisa push, merge, atau menghapus apa pun di GitHub. Token tulis hanya dipegang runner di host.
+  - Agent tidak memegang token GitHub sama sekali. Runner meng-clone repo di host lalu menyalinnya ke sandbox, dan runner pula yang push dan membuka PR. Jadi secara teknis agent tidak bisa push, merge, atau menghapus apa pun di GitHub.
   - Agent memegang token Claude dan bisa mengakses internet.
   - Tanpa aturan firewall di bawah, container juga bisa menjangkau layanan di host (database, panel admin).
 - Mencabut centang di tengah jalan menghentikan container dalam ±1 menit.
@@ -124,9 +124,7 @@ Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Cod
 ### Pemasangan (Linux, user yang ada di grup `docker`)
 
 1. Token Claude: jalankan `claude setup-token` dan simpan hasilnya.
-2. Token GitHub: buat dua [fine-grained PAT](https://github.com/settings/personal-access-tokens/new), keduanya hanya untuk repo yang boleh disentuh agent (*Only select repositories*):
-   - `GH_TOKEN` (untuk runner): *Contents* dan *Pull requests* read/write.
-   - `GH_READ_TOKEN` (untuk sandbox): *Contents* read-only.
+2. Token GitHub untuk runner (`GH_TOKEN`): sebaiknya [fine-grained PAT](https://github.com/settings/personal-access-tokens/new) yang hanya mencakup repo yang boleh disentuh agent, dengan izin *Contents* dan *Pull requests* read/write. Token ini hanya dipakai runner di host dan tidak pernah masuk ke sandbox.
 3. Kalau tersedia (repo public, atau GitHub Pro), lindungi branch default. Ini tidak wajib lagi karena agent tidak memegang token tulis, tapi tetap berguna sebagai lapisan tambahan.
 4. Batasi jaringan sandbox supaya tidak bisa menjangkau host dan jaringan privat (butuh root):
 
@@ -156,8 +154,7 @@ Isi `~/.config/kanban-runner/env`:
 BOARD_URL=https://kanban.example.com
 BOARD_USER=...
 BOARD_PASS=...
-GH_TOKEN=github_pat_...        # tulis, hanya untuk runner
-GH_READ_TOKEN=github_pat_...   # read-only, untuk sandbox
+GH_TOKEN=github_pat_...   # hanya dipakai runner di host
 CLAUDE_CODE_OAUTH_TOKEN=...
 SANDBOX_NETWORK=kanban-sandbox
 # opsional: SANDBOX_IMAGE=kanban-sandbox:latest TIMEOUT=60m POLL=60s

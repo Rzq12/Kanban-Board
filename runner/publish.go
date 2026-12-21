@@ -19,13 +19,28 @@ type gitPublisher struct {
 
 func newGitPublisher() gitPublisher {
 	return gitPublisher{
-		Remote:   func(repo string) string { return "https://github.com/" + repo + ".git" },
+		Remote:   githubRemote,
 		CreatePR: ghCreatePR,
 	}
 }
 
 // credentialHelper answers git with the token from GH_TOKEN at run time.
 const credentialHelper = `!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f`
+
+// cloneRepo clones remote into dir on the host with the runner's token. The
+// credential helper is passed per command, so the token is not stored in the
+// clone that is later copied into the sandbox.
+func cloneRepo(ctx context.Context, remote, dir string) error {
+	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "-c", "credential.helper="+credentialHelper,
+		"clone", "--quiet", remote, dir)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("clone: %v: %s", err, redact(strings.TrimSpace(string(out))))
+	}
+	return nil
+}
+
+func githubRemote(repo string) string { return "https://github.com/" + repo + ".git" }
 
 func (p gitPublisher) Publish(ctx context.Context, j Job, outDir string) (string, error) {
 	if !strings.HasPrefix(j.Branch, "ai/") {

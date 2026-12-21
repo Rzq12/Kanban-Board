@@ -12,7 +12,7 @@ Urutan kerja:
 3. Centang acceptance criteria dengan `set_criterion` hanya kalau benar-benar sudah terpenuhi dan sudah kamu periksa.
 4. Kalau repo diisi:
    - Jalankan test dan linter yang dipakai repo itu sebelum commit.
-   - Commit di branch `$BRANCH` dengan format Conventional Commits. Jangan push dan jangan membuka PR: token GitHub di sini read-only. Runner yang akan push branch ini dan membuka PR setelah kamu selesai.
+   - Commit di branch `$BRANCH` dengan format Conventional Commits. Jangan push dan jangan membuka PR: di sandbox ini tidak ada token GitHub. Runner yang akan push branch ini dan membuka PR setelah kamu selesai.
    - Tulis judul dan deskripsi PR di `/work/out/pr.md`: baris pertama judul (format Conventional Commits), lalu baris kosong, lalu deskripsi (apa, kenapa, cara mengetes). Pakai template PR repo kalau ada.
    - `move_ticket` ke `testing`, lalu `update_session` dengan status `done` dan catatan bahwa commit siap dan PR akan dibuka runner.
 5. Kalau repo kosong (riset, dokumen, rencana ops): tulis hasilnya di spesifikasi tiket lewat `update_ticket` (tambahkan di bawah teks yang sudah ada, jangan hapus isinya) atau di catatan sesi. Lalu `move_ticket` ke `pending` dan `update_session` dengan status `done`.
@@ -21,7 +21,7 @@ Urutan kerja:
 Larangan:
 
 - Jangan memanggil REST API board (`/api/...`) secara langsung; pakai tool MCP saja.
-- Jangan push, jangan merge, jangan menghapus branch atau repo; token GitHub-mu memang tidak bisa melakukannya.
+- Jangan push, jangan merge, jangan menghapus branch atau repo; kamu memang tidak punya akses ke GitHub dari sini.
 - Jangan mencoba mengubah izin AI, approval, atau menurunkan risiko tiket.
 - Jangan mengerjakan tiket lain selain `$TICKET_ID`.
 - Kalau gagal di tengah jalan, `update_session` dengan status `failed` dan catatan penyebabnya.

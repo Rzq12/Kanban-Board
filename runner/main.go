@@ -33,7 +33,7 @@ func duration(name, def string) time.Duration {
 
 func main() {
 	var missing []string
-	for _, k := range []string{"BOARD_URL", "BOARD_USER", "BOARD_PASS", "GH_TOKEN", "GH_READ_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+	for _, k := range []string{"BOARD_URL", "BOARD_USER", "BOARD_PASS", "GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
 		if os.Getenv(k) == "" {
 			missing = append(missing, k)
 		}

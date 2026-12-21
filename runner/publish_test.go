@@ -111,3 +111,22 @@ func TestPublishPushFailure(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestCloneLeavesNoToken(t *testing.T) {
+	_, remote := sandboxOutput(t, "ai/abc-x", "")
+	t.Setenv("GH_TOKEN", "ghp_rahasiaHost123")
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := cloneRepo(context.Background(), remote, dir); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, dir, "log", "-1", "--format=%s", "origin/main") != "awal" {
+		t.Fatal("clone tidak berisi main")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "refs", "remotes", "origin", "HEAD")); err != nil {
+		t.Fatal("origin/HEAD dibutuhkan entrypoint untuk menghitung commit baru")
+	}
+	cfg, _ := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if strings.Contains(string(cfg), "ghp_") || strings.Contains(string(cfg), "credential") || strings.Contains(string(cfg), "GH_TOKEN") {
+		t.Fatalf("clone menyimpan kredensial:\n%s", cfg)
+	}
+}
