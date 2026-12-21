@@ -5,7 +5,8 @@ Wants=network-online.target
 
 [Service]
 EnvironmentFile=%h/.config/kanban-runner/env
-ExecStart=%h/.local/bin/kanban-runner
+# sg gives the docker group even when the user manager started before the user joined it.
+ExecStart=/usr/bin/sg docker -c %h/.local/bin/kanban-runner
 Restart=on-failure
 RestartSec=10
 # Give a running sandbox time to stop and its ticket time to be parked.
