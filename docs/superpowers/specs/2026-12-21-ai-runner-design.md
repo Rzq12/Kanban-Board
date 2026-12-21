@@ -80,6 +80,8 @@ Setiap 60 detik runner menjalankan loop berikut:
 
 **Aturan anti-ulang.** Runner hanya mengambil tiket yang ada di Backlog, dan setiap tiket yang pernah diambil selalu berakhir di Testing atau Pending. Jadi tiket yang gagal tidak akan diambil lagi sampai manusia memindahkannya kembali ke Backlog.
 
+Runner adalah komponen tepercaya di host: untuk membaca dan membereskan tiket ia memakai REST API, bukan MCP, jadi tidak terkena penolakan `aiAllowed`.
+
 **Konfigurasi.** Disimpan di file env `~/.config/kanban-runner/env` dengan mode 600:
 - `BOARD_URL`, `BOARD_USER`, `BOARD_PASS`
 - `GH_TOKEN`
