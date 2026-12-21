@@ -92,6 +92,7 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .chip.sessions { color: var(--text); }
 .chip.stuck { color: var(--warn); border-color: var(--warn); }
 .chip.approved { color: var(--ok); border-color: var(--ok); }
+.chip.ai { color: var(--accent); border-color: var(--accent); }
 .chip.ac-done { color: var(--ok); }
 .empty { color: var(--muted); text-align: center; font-size: 12px; padding: 14px 0; }
 

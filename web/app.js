@@ -120,7 +120,9 @@ function cardHTML(t) {
   const acDone = t.acceptance.filter((c) => c.done).length;
   const chips = [];
   if (t.sessions.length) chips.push(`<span class="chip sessions">${t.sessions.length} session${t.sessions.length > 1 ? "s" : ""}</span>`);
+  if (t.aiAllowed) chips.push(`<span class="chip ai" title="Boleh dikerjakan AI">AI</span>`);
   chips.push(`<span class="chip">${esc(t.project)}</span>`);
+  if (t.repo) chips.push(`<span class="chip" title="Repo GitHub">${esc(t.repo)}</span>`);
   if (t.acceptance.length) {
     chips.push(`<span class="chip ${acDone === t.acceptance.length ? "ac-done" : ""}" title="Acceptance criteria">✓ ${acDone}/${t.acceptance.length}</span>`);
   }
@@ -236,7 +238,7 @@ function setupDragAndDrop() {
 function openTicket(ticket, status = "backlog") {
   draft = ticket
     ? structuredClone(ticket)
-    : { workspaceId: ui.ws, project: ui.project || "", title: "", description: "", acceptance: [], risk: "low", approved: false, status };
+    : { workspaceId: ui.ws, project: ui.project || "", title: "", description: "", acceptance: [], risk: "low", approved: false, aiAllowed: false, repo: "", status };
   const f = $("#ticket-form");
   f.workspaceId.innerHTML = state.workspaces.map((w) => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
   f.status.innerHTML = COLUMNS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
@@ -247,6 +249,8 @@ function openTicket(ticket, status = "backlog") {
   f.status.value = draft.status;
   f.description.value = draft.description;
   f.approved.checked = draft.approved;
+  f.aiAllowed.checked = draft.aiAllowed;
+  f.repo.value = draft.repo || "";
   $("#form-error").hidden = true;
   $("#delete-ticket").hidden = !draft.id;
   $("#sessions-panel").hidden = !draft.id;
@@ -338,6 +342,8 @@ function setupDialog() {
       status: f.status.value,
       description: f.description.value,
       approved: f.approved.checked,
+      aiAllowed: f.aiAllowed.checked,
+      repo: f.repo.value.trim(),
       acceptance: draft.acceptance,
     };
     try {

@@ -38,6 +38,7 @@
       <div class="field-row">
         <label>Workspace<select name="workspaceId"></select></label>
         <label>Proyek<input name="project" list="project-list" placeholder="unsorted" autocomplete="off"></label>
+        <label>Repo GitHub<input name="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label>
         <label>Risk<select name="risk">
           <option value="low">Low</option>
           <option value="medium">Medium</option>
@@ -59,6 +60,11 @@
           <button type="button" id="ac-add">Tambah</button>
         </div>
       </div>
+
+      <label class="approval">
+        <input type="checkbox" name="aiAllowed">
+        <span>Boleh dikerjakan AI <span class="muted">(tanpa centang, agent tidak boleh menyentuh tiket ini)</span></span>
+      </label>
 
       <label class="approval">
         <input type="checkbox" name="approved">
