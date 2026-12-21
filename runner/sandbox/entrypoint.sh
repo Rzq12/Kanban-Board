@@ -5,8 +5,9 @@ set -euo pipefail
 : "${TICKET_ID:?}" "${BOARD_URL:?}" "${BOARD_USER:?}" "${BOARD_PASS:?}" "${GH_TOKEN:?}" "${CLAUDE_CODE_OAUTH_TOKEN:?}"
 export REPO="${REPO:-}" BRANCH="${BRANCH:-}" TICKET_TITLE="${TICKET_TITLE:-}"
 
-# The agent talks to the board through MCP only. The password goes into the
-# MCP config and out of the environment, so the agent has no REST credentials.
+# The agent is told to use the board through MCP only. The password moves from
+# the environment into the MCP config. This keeps it out of child processes'
+# env, but the agent can still read that file: it is not a security boundary.
 auth=$(printf '%s:%s' "$BOARD_USER" "$BOARD_PASS" | base64 -w0)
 jq -n --arg url "${BOARD_URL%/}/mcp" --arg auth "Basic $auth" \
   '{mcpServers: {kanban: {type: "http", url: $url, headers: {Authorization: $auth}}}}' > /tmp/mcp.json

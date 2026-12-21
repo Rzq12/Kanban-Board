@@ -44,7 +44,12 @@ type Runner struct {
 	Log     *log.Logger
 
 	current *running
+	orphans []string
 }
+
+// Recover hands over tickets whose sandboxes were left behind by a runner that
+// died; they are parked once the board can be read.
+func (r *Runner) Recover(ticketIDs []string) { r.orphans = append(r.orphans, ticketIDs...) }
 
 // Tick looks at the board once: it stops work whose permission was revoked,
 // cleans up after a finished run, or starts the next ticket.
@@ -57,6 +62,16 @@ func (r *Runner) Tick(ctx context.Context) {
 	byID := map[string]*Ticket{}
 	for i := range tickets {
 		byID[tickets[i].ID] = &tickets[i]
+	}
+	if len(r.orphans) > 0 {
+		for _, id := range r.orphans {
+			if t := byID[id]; t != nil {
+				r.Log.Printf("tiket %s: sisa runner sebelumnya, dipindah ke pending", id)
+				r.park(ctx, t, "dihentikan: runner sempat mati")
+			}
+		}
+		r.orphans = nil
+		return // the ticket list predates the parking
 	}
 
 	if c := r.current; c != nil {

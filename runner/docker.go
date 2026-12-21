@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -13,20 +15,24 @@ import (
 // "-e NAME" so their values never show up in the process list.
 type dockerSandbox struct {
 	Image   string
+	Network string // dedicated network, so a host firewall can confine sandboxes
 	Timeout time.Duration
 }
 
 const containerPrefix = "kanban-ai-"
 
 func (d dockerSandbox) args(j Job) []string {
-	return []string{
-		"run", "--rm", "--name", containerPrefix + j.TicketID,
+	a := []string{"run", "--rm", "--name", containerPrefix + j.TicketID}
+	if d.Network != "" {
+		a = append(a, "--network", d.Network)
+	}
+	return append(a,
 		"--memory", "4g", "--cpus", "2", "--pids-limit", "512",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "TICKET_ID=" + j.TicketID, "-e", "REPO=" + j.Repo, "-e", "BRANCH=" + j.Branch, "-e", "TICKET_TITLE=" + j.Title,
+		"-e", "TICKET_ID="+j.TicketID, "-e", "REPO="+j.Repo, "-e", "BRANCH="+j.Branch, "-e", "TICKET_TITLE="+j.Title,
 		"-e", "BOARD_URL", "-e", "BOARD_USER", "-e", "BOARD_PASS", "-e", "GH_TOKEN", "-e", "CLAUDE_CODE_OAUTH_TOKEN",
 		d.Image,
-	}
+	)
 }
 
 func (d dockerSandbox) Start(ctx context.Context, j Job) <-chan Result {
@@ -50,7 +56,7 @@ func (d dockerSandbox) Start(ctx context.Context, j Job) <-chan Result {
 			res = Result{Err: err, ExitCode: -1}
 		}
 		if tail := lastLines(string(out), 20); tail != "" {
-			logOutput(j.TicketID, tail)
+			logOutput(j.TicketID, redact(tail))
 		}
 		done <- res
 	}()
@@ -61,15 +67,32 @@ func (d dockerSandbox) Kill(ticketID string) {
 	exec.Command("docker", "kill", containerPrefix+ticketID).Run()
 }
 
-// killStale stops sandboxes left over from a runner that crashed.
-func killStale() {
-	out, err := exec.Command("docker", "ps", "-q", "--filter", "name=^"+containerPrefix).Output()
+// killStale stops sandboxes left over from a runner that died and returns
+// their ticket ids, so their tickets can be parked.
+func killStale() []string {
+	out, err := exec.Command("docker", "ps", "--format", "{{.Names}}", "--filter", "name=^"+containerPrefix).Output()
 	if err != nil {
-		return
+		return nil
 	}
-	for _, id := range strings.Fields(string(out)) {
-		exec.Command("docker", "kill", id).Run()
+	var ids []string
+	for _, name := range strings.Fields(string(out)) {
+		exec.Command("docker", "kill", name).Run()
+		ids = append(ids, strings.TrimPrefix(name, containerPrefix))
 	}
+	return ids
+}
+
+var tokenPattern = regexp.MustCompile(`(ghp|gho|ghs|ghu)_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]+`)
+
+// redact hides tokens before sandbox output reaches the journal.
+func redact(s string) string {
+	s = tokenPattern.ReplaceAllString(s, "[disensor]")
+	for _, k := range []string{"BOARD_PASS", "GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		if v := os.Getenv(k); len(v) >= 6 {
+			s = strings.ReplaceAll(s, v, "[disensor]")
+		}
+	}
+	return s
 }
 
 func lastLines(s string, n int) string {

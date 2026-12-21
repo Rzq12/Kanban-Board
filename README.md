@@ -38,7 +38,7 @@ docker run -d -p 127.0.0.1:8080:8080 -v kanban-data:/data kanban
 
 Di dalam container server mendengarkan di `0.0.0.0:8080` dan database ada di `/data/kanban.db`, jadi pasang volume di `/data` supaya data tidak hilang. Board tetap tidak punya autentikasi: kalau dipasang di balik domain, lindungi dengan basic auth atau proteksi lain di reverse proxy.
 
-Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan.
+Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan tanpa proteksi (lihat bagian Docker).
 
 ## Alur kerja
 
@@ -103,7 +103,7 @@ Agent hanya boleh mengubah tiket yang dicentang **Boleh dikerjakan AI** di board
 
 Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan risiko tiket, dan tidak bisa menghapus apa pun. Ketiganya hanya bisa dilakukan manusia di board. Request yang membawa header `Origin` dari situs lain ditolak (403).
 
-Server ini belum punya autentikasi. Biarkan tetap di `127.0.0.1`, lalu akses dari mesin lain lewat SSH tunnel atau Tailscale.
+Server ini belum punya autentikasi sendiri. Biarkan tetap di `127.0.0.1` dan akses dari mesin lain lewat SSH tunnel atau Tailscale, atau pasang di balik reverse proxy dengan basic auth (seperti yang dipakai AI runner di bawah).
 
 ## AI runner
 
@@ -112,7 +112,11 @@ Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Cod
 - **Repo GitHub** (`owner/name`) di form menentukan tempat agent bekerja. Hasilnya branch `ai/<id>-<judul>` dan PR, lalu tiket pindah ke Testing. Merge tetap kamu yang lakukan.
 - Tanpa repo, agent menulis hasilnya (riset, dokumen, rencana) di tiket lalu memindahkannya ke Pending.
 - Runner memeriksa board setiap menit dan mengerjakan satu tiket sekaligus, maksimal 60 menit per tiket.
-- Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability. Agent hanya bisa menjangkau board lewat MCP, GitHub, dan internet.
+- Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability.
+- Batasan yang perlu kamu tahu:
+  - Agent memegang kredensial basic auth board (di konfigurasi MCP-nya). Prompt melarangnya memakai REST API, tapi itu bukan penghalang teknis: agent yang terkecoh, misalnya oleh teks di tiket atau repo, bisa memakai REST untuk mengubah tiket lain.
+  - Agent juga memegang token GitHub dan token Claude, dan bisa mengakses internet.
+  - Tanpa aturan firewall di bawah, container juga bisa menjangkau layanan di host (database, panel admin).
 - Mencabut centang di tengah jalan menghentikan container dalam ±1 menit.
 - Tiket yang gagal atau dihentikan berakhir di Pending dengan catatan penyebabnya di sesi. Runner tidak mengulangnya sampai kamu memindahkannya kembali ke Backlog.
 
@@ -120,8 +124,18 @@ Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Cod
 
 1. Token Claude: jalankan `claude setup-token` dan simpan hasilnya.
 2. Token GitHub: buat [fine-grained PAT](https://github.com/settings/personal-access-tokens/new) yang hanya mencakup repo yang boleh disentuh agent, dengan izin *Contents* dan *Pull requests* read/write. Daftar repo di token ini adalah batas kerja agent.
-3. Lindungi branch default di repo-repo itu (wajib lewat PR), supaya agent tidak bisa push langsung.
-4. Pasang:
+3. Lindungi branch default di repo-repo itu: wajib lewat PR dengan minimal satu review, dan aktifkan juga untuk admin (*Do not allow bypassing the above settings*, atau ruleset tanpa bypass actor). Token GitHub milikmu bertindak sebagai owner, jadi tanpa itu agent tetap bisa push ke `main` atau merge PR-nya sendiri. Akibatnya, kamu juga harus lewat PR di repo-repo itu.
+4. Batasi jaringan sandbox supaya tidak bisa menjangkau host dan jaringan privat (butuh root):
+
+```sh
+docker network create --opt com.docker.network.bridge.name=kanban-sb kanban-sandbox
+sudo iptables -I INPUT -i kanban-sb -j DROP
+sudo iptables -I DOCKER-USER -i kanban-sb -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16 -j DROP
+# simpan supaya bertahan setelah reboot, mis. dengan iptables-persistent
+```
+
+Lalu isi `SANDBOX_NETWORK=kanban-sandbox` di file env runner.
+5. Pasang:
 
 ```sh
 docker build -t kanban-sandbox:latest runner/sandbox
@@ -141,6 +155,7 @@ BOARD_USER=...
 BOARD_PASS=...
 GH_TOKEN=github_pat_...
 CLAUDE_CODE_OAUTH_TOKEN=...
+SANDBOX_NETWORK=kanban-sandbox
 # opsional: SANDBOX_IMAGE=kanban-sandbox:latest TIMEOUT=60m POLL=60s
 ```
 

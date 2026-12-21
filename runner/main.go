@@ -50,16 +50,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	killStale()
+	orphans := killStale()
 	r := &Runner{
 		Board: &httpBoard{
 			Base: strings.TrimRight(os.Getenv("BOARD_URL"), "/"), User: os.Getenv("BOARD_USER"), Pass: os.Getenv("BOARD_PASS"),
 			Client: &http.Client{Timeout: 30 * time.Second},
 		},
-		Sandbox: dockerSandbox{Image: image, Timeout: timeout},
+		Sandbox: dockerSandbox{Image: image, Network: os.Getenv("SANDBOX_NETWORK"), Timeout: timeout},
 		Timeout: timeout,
 		Log:     logger,
 	}
+	r.Recover(orphans)
 	logger.Printf("kanban-runner jalan: board %s, image %s, timeout %s, poll %s", os.Getenv("BOARD_URL"), image, timeout, poll)
 
 	t := time.NewTicker(poll)

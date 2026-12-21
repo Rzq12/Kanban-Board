@@ -267,3 +267,52 @@ func equalCalls(a, b []call) bool {
 	}
 	return true
 }
+
+func TestRecoverParksOrphans(t *testing.T) {
+	b := &fakeBoard{err: errors.New("board belum siap")}
+	s := &fakeSandbox{}
+	r := newRunner(b, s)
+	r.Recover([]string{"a", "gone"})
+	r.Tick(context.Background()) // board unreachable: keep the orphans for later
+	if len(b.calls) != 0 {
+		t.Fatalf("calls = %v", b.calls)
+	}
+	b.err = nil
+	b.tickets = []Ticket{
+		{ID: "a", Title: "a", Status: "in_progress", AIAllowed: true, Sessions: []Session{{ID: "s1", Status: "running"}}},
+		{ID: "n", Title: "n", Status: "backlog", AIAllowed: true},
+	}
+	r.Tick(context.Background())
+	want := []call{{"fail", "s1", "dihentikan: runner sempat mati"}, {"move", "a", "pending"}}
+	if !equalCalls(b.calls, want) {
+		t.Fatalf("calls = %v, mau %v", b.calls, want)
+	}
+	r.Tick(context.Background())
+	if len(b.calls) != 2 {
+		t.Fatalf("orphans parked twice: %v", b.calls)
+	}
+}
+
+func TestRedactSecrets(t *testing.T) {
+	t.Setenv("BOARD_PASS", "p4ssw0rd-board")
+	in := "token ghp_abcDEF123 dan github_pat_11AA_bbCC serta sk-ant-oat01-xyz_9 lalu p4ssw0rd-board selesai"
+	got := redact(in)
+	for _, s := range []string{"ghp_abcDEF123", "github_pat_11AA_bbCC", "sk-ant-oat01-xyz_9", "p4ssw0rd-board"} {
+		if strings.Contains(got, s) {
+			t.Fatalf("rahasia %q masih ada: %s", s, got)
+		}
+	}
+	if !strings.Contains(got, "selesai") || !strings.Contains(got, "[disensor]") {
+		t.Fatalf("teks lain hilang: %s", got)
+	}
+}
+
+func TestDockerNetwork(t *testing.T) {
+	d := dockerSandbox{Image: "img", Network: "kanban-sandbox"}
+	if !strings.Contains(strings.Join(d.args(Job{TicketID: "a"}), " "), "--network kanban-sandbox") {
+		t.Fatal("sandbox harus memakai network khusus")
+	}
+	if strings.Contains(strings.Join(dockerSandbox{Image: "img"}.args(Job{TicketID: "a"}), " "), "--network") {
+		t.Fatal("tanpa Network, docker memakai default")
+	}
+}
