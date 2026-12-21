@@ -29,6 +29,15 @@ kanban -db kanban.db -import data.json
 
 Import hanya mau berjalan ke database yang belum berisi tiket.
 
+### Docker
+
+```sh
+docker build -t kanban .
+docker run -d -p 127.0.0.1:8080:8080 -v kanban-data:/data kanban
+```
+
+Di dalam container server mendengarkan di `0.0.0.0:8080` dan database ada di `/data/kanban.db`, jadi pasang volume di `/data` supaya data tidak hilang. Board tetap tidak punya autentikasi: kalau dipasang di balik domain, lindungi dengan basic auth atau proteksi lain di reverse proxy.
+
 Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan.
 
 ## Alur kerja
