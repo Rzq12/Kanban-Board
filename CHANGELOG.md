@@ -4,6 +4,10 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- Sandbox AI runner hanya menerima token GitHub read-only (`GH_READ_TOKEN`). Agent commit secara lokal, dan runner yang push branch serta membuka PR dengan token tulis yang tidak pernah masuk ke sandbox. Env baru `GH_READ_TOKEN` wajib diisi.
+
 ### Added
 
 - Centang **Boleh dikerjakan AI** dan field **Repo GitHub** di tiket. Tanpa centang, semua tool MCP yang mengubah data menolak tiket itu; `create_ticket` lewat MCP selalu membuat tiket tanpa centang. Database v0.3.0 dimigrasikan otomatis (skema v2).

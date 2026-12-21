@@ -33,6 +33,8 @@ type Board interface {
 	Tickets(ctx context.Context) ([]Ticket, error)
 	FailSession(ctx context.Context, id, note string) error
 	Move(ctx context.Context, ticketID, status string) error
+	// Report records a note from the runner itself as a finished session.
+	Report(ctx context.Context, ticketID, note string) error
 }
 
 // httpBoard talks to the board's REST API behind basic auth. The runner is the
@@ -90,4 +92,13 @@ func (b *httpBoard) FailSession(ctx context.Context, id, note string) error {
 
 func (b *httpBoard) Move(ctx context.Context, ticketID, status string) error {
 	return b.do(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(ticketID)+"/move", map[string]string{"status": status}, nil)
+}
+
+func (b *httpBoard) Report(ctx context.Context, ticketID, note string) error {
+	var se Session
+	if err := b.do(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(ticketID)+"/sessions",
+		map[string]string{"agent": "kanban-runner", "note": note}, &se); err != nil {
+		return err
+	}
+	return b.do(ctx, http.MethodPatch, "/api/sessions/"+url.PathEscape(se.ID), map[string]string{"status": "done"}, nil)
 }

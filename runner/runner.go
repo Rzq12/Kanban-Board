@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -14,11 +15,20 @@ type Job struct {
 	TicketID, Title, Repo, Branch string
 }
 
-// Result is how a sandbox run ended.
+// Result is how a sandbox run ended. Out is a host directory with what the
+// sandbox left in /work/out; HasBundle says it holds commits to publish.
 type Result struct {
-	ExitCode int
-	Err      error
-	TimedOut bool
+	ExitCode  int
+	Err       error
+	TimedOut  bool
+	Out       string
+	HasBundle bool
+}
+
+// Publisher pushes the sandbox's commits and opens the pull request. It runs
+// on the host with the write token, which never enters a sandbox.
+type Publisher interface {
+	Publish(ctx context.Context, j Job, outDir string) (prURL string, err error)
 }
 
 // Sandbox runs one job in isolation. Start returns at once; the channel gets
@@ -38,10 +48,11 @@ type running struct {
 // testing or pending, so a failed ticket is not retried until a human moves it
 // back to the backlog.
 type Runner struct {
-	Board   Board
-	Sandbox Sandbox
-	Timeout time.Duration
-	Log     *log.Logger
+	Board     Board
+	Sandbox   Sandbox
+	Publisher Publisher
+	Timeout   time.Duration
+	Log       *log.Logger
 
 	current *running
 	orphans []string
@@ -110,7 +121,10 @@ func (r *Runner) Shutdown(ctx context.Context) {
 	r.current = nil
 	r.Sandbox.Kill(c.job.TicketID)
 	select {
-	case <-c.done:
+	case res := <-c.done:
+		if res.Out != "" {
+			os.RemoveAll(res.Out)
+		}
 	case <-ctx.Done():
 	}
 	tickets, err := r.Board.Tickets(ctx)
@@ -126,15 +140,60 @@ func (r *Runner) Shutdown(ctx context.Context) {
 }
 
 func (r *Runner) cleanup(ctx context.Context, c *running, t *Ticket, res Result) {
-	r.Log.Printf("tiket %s: sandbox selesai (kode %d, timeout %v, err %v)", c.job.TicketID, res.ExitCode, res.TimedOut, res.Err)
+	r.Log.Printf("tiket %s: sandbox selesai (kode %d, timeout %v, err %v, bundle %v)", c.job.TicketID, res.ExitCode, res.TimedOut, res.Err, res.HasBundle)
+	if res.Out != "" {
+		defer os.RemoveAll(res.Out)
+	}
 	if t == nil {
 		return // deleted on the board while it ran
 	}
-	note := r.note(res)
 	if c.revoked {
-		note = "dihentikan: izin AI dicabut"
+		r.park(ctx, t, "dihentikan: izin AI dicabut")
+		return
 	}
-	r.park(ctx, t, note)
+	clean := res.ExitCode == 0 && !res.TimedOut && res.Err == nil
+	if !clean || !res.HasBundle || r.Publisher == nil {
+		r.park(ctx, t, r.note(res))
+		return
+	}
+
+	r.failRunning(ctx, t, "sandbox selesai tanpa menutup sesi")
+	url, err := r.Publisher.Publish(ctx, c.job, res.Out)
+	if err != nil {
+		r.Log.Printf("tiket %s: terbitkan PR gagal: %v", t.ID, err)
+		r.report(ctx, t.ID, "gagal menerbitkan PR: "+err.Error())
+		if t.Status != "pending" {
+			r.move(ctx, t.ID, "pending")
+		}
+		return
+	}
+	r.Log.Printf("tiket %s: PR dibuka %s", t.ID, url)
+	r.report(ctx, t.ID, "PR dibuka: "+url)
+	if t.Status != "testing" {
+		r.move(ctx, t.ID, "testing")
+	}
+}
+
+func (r *Runner) report(ctx context.Context, ticketID, note string) {
+	if err := r.Board.Report(ctx, ticketID, note); err != nil {
+		r.Log.Printf("tiket %s: catat di board gagal: %v", ticketID, err)
+	}
+}
+
+func (r *Runner) move(ctx context.Context, ticketID, status string) {
+	if err := r.Board.Move(ctx, ticketID, status); err != nil {
+		r.Log.Printf("tiket %s: pindah ke %s gagal: %v", ticketID, status, err)
+	}
+}
+
+func (r *Runner) failRunning(ctx context.Context, t *Ticket, note string) {
+	for _, se := range t.Sessions {
+		if se.Status == "running" {
+			if err := r.Board.FailSession(ctx, se.ID, note); err != nil {
+				r.Log.Printf("tiket %s: tutup sesi %s gagal: %v", t.ID, se.ID, err)
+			}
+		}
+	}
 }
 
 func (r *Runner) note(res Result) string {
@@ -152,17 +211,9 @@ func (r *Runner) note(res Result) string {
 // park fails the ticket's open sessions with note and moves a ticket that is
 // still in backlog or in_progress to pending, for a human to look at.
 func (r *Runner) park(ctx context.Context, t *Ticket, note string) {
-	for _, se := range t.Sessions {
-		if se.Status == "running" {
-			if err := r.Board.FailSession(ctx, se.ID, note); err != nil {
-				r.Log.Printf("tiket %s: tutup sesi %s gagal: %v", t.ID, se.ID, err)
-			}
-		}
-	}
+	r.failRunning(ctx, t, note)
 	if t.Status == "backlog" || t.Status == "in_progress" {
-		if err := r.Board.Move(ctx, t.ID, "pending"); err != nil {
-			r.Log.Printf("tiket %s: pindah ke pending gagal: %v", t.ID, err)
-		}
+		r.move(ctx, t.ID, "pending")
 	}
 }
 

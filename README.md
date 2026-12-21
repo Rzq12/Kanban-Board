@@ -109,13 +109,14 @@ Server ini belum punya autentikasi sendiri. Biarkan tetap di `127.0.0.1` dan aks
 
 Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Code. Tiket tanpa centang tidak disentuh: runner tidak mengambilnya, dan MCP menolak setiap perubahan dari agent.
 
-- **Repo GitHub** (`owner/name`) di form menentukan tempat agent bekerja. Hasilnya branch `ai/<id>-<judul>` dan PR, lalu tiket pindah ke Testing. Merge tetap kamu yang lakukan.
+- **Repo GitHub** (`owner/name`) di form menentukan tempat agent bekerja. Agent hanya commit secara lokal di sandbox. Setelah sandbox selesai, runner yang push branch `ai/<id>-<judul>` dan membuka PR, lalu tiket pindah ke Testing. Merge tetap kamu yang lakukan.
 - Tanpa repo, agent menulis hasilnya (riset, dokumen, rencana) di tiket lalu memindahkannya ke Pending.
 - Runner memeriksa board setiap menit dan mengerjakan satu tiket sekaligus, maksimal 60 menit per tiket.
 - Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability.
 - Batasan yang perlu kamu tahu:
   - Agent memegang kredensial basic auth board (di konfigurasi MCP-nya). Prompt melarangnya memakai REST API, tapi itu bukan penghalang teknis: agent yang terkecoh, misalnya oleh teks di tiket atau repo, bisa memakai REST untuk mengubah tiket lain.
-  - Agent juga memegang token GitHub dan token Claude, dan bisa mengakses internet.
+  - Agent hanya memegang token GitHub **read-only** (untuk clone), jadi secara teknis ia tidak bisa push, merge, atau menghapus apa pun di GitHub. Token tulis hanya dipegang runner di host.
+  - Agent memegang token Claude dan bisa mengakses internet.
   - Tanpa aturan firewall di bawah, container juga bisa menjangkau layanan di host (database, panel admin).
 - Mencabut centang di tengah jalan menghentikan container dalam ±1 menit.
 - Tiket yang gagal atau dihentikan berakhir di Pending dengan catatan penyebabnya di sesi. Runner tidak mengulangnya sampai kamu memindahkannya kembali ke Backlog.
@@ -123,8 +124,10 @@ Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Cod
 ### Pemasangan (Linux, user yang ada di grup `docker`)
 
 1. Token Claude: jalankan `claude setup-token` dan simpan hasilnya.
-2. Token GitHub: buat [fine-grained PAT](https://github.com/settings/personal-access-tokens/new) yang hanya mencakup repo yang boleh disentuh agent, dengan izin *Contents* dan *Pull requests* read/write. Daftar repo di token ini adalah batas kerja agent.
-3. Lindungi branch default di repo-repo itu: wajib lewat PR dengan minimal satu review, dan aktifkan juga untuk admin (*Do not allow bypassing the above settings*, atau ruleset tanpa bypass actor). Token GitHub milikmu bertindak sebagai owner, jadi tanpa itu agent tetap bisa push ke `main` atau merge PR-nya sendiri. Akibatnya, kamu juga harus lewat PR di repo-repo itu.
+2. Token GitHub: buat dua [fine-grained PAT](https://github.com/settings/personal-access-tokens/new), keduanya hanya untuk repo yang boleh disentuh agent (*Only select repositories*):
+   - `GH_TOKEN` (untuk runner): *Contents* dan *Pull requests* read/write.
+   - `GH_READ_TOKEN` (untuk sandbox): *Contents* read-only.
+3. Kalau tersedia (repo public, atau GitHub Pro), lindungi branch default. Ini tidak wajib lagi karena agent tidak memegang token tulis, tapi tetap berguna sebagai lapisan tambahan.
 4. Batasi jaringan sandbox supaya tidak bisa menjangkau host dan jaringan privat (butuh root):
 
 ```sh
@@ -153,7 +156,8 @@ Isi `~/.config/kanban-runner/env`:
 BOARD_URL=https://kanban.example.com
 BOARD_USER=...
 BOARD_PASS=...
-GH_TOKEN=github_pat_...
+GH_TOKEN=github_pat_...        # tulis, hanya untuk runner
+GH_READ_TOKEN=github_pat_...   # read-only, untuk sandbox
 CLAUDE_CODE_OAUTH_TOKEN=...
 SANDBOX_NETWORK=kanban-sandbox
 # opsional: SANDBOX_IMAGE=kanban-sandbox:latest TIMEOUT=60m POLL=60s
