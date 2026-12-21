@@ -86,22 +86,57 @@ func (r *Runner) Tick(ctx context.Context) {
 	}
 }
 
+// Shutdown stops the running sandbox, if any, and parks its ticket in pending.
+func (r *Runner) Shutdown(ctx context.Context) {
+	c := r.current
+	if c == nil {
+		return
+	}
+	r.current = nil
+	r.Sandbox.Kill(c.job.TicketID)
+	select {
+	case <-c.done:
+	case <-ctx.Done():
+	}
+	tickets, err := r.Board.Tickets(ctx)
+	if err != nil {
+		r.Log.Printf("tiket %s: baca board saat berhenti gagal: %v", c.job.TicketID, err)
+		return
+	}
+	for i := range tickets {
+		if tickets[i].ID == c.job.TicketID {
+			r.park(ctx, &tickets[i], "dihentikan: runner berhenti")
+		}
+	}
+}
+
 func (r *Runner) cleanup(ctx context.Context, c *running, t *Ticket, res Result) {
 	r.Log.Printf("tiket %s: sandbox selesai (kode %d, timeout %v, err %v)", c.job.TicketID, res.ExitCode, res.TimedOut, res.Err)
 	if t == nil {
 		return // deleted on the board while it ran
 	}
-	note := "sandbox selesai tanpa menutup sesi"
-	switch {
-	case c.revoked:
+	note := r.note(res)
+	if c.revoked {
 		note = "dihentikan: izin AI dicabut"
-	case res.TimedOut:
-		note = fmt.Sprintf("timeout setelah %s", r.Timeout)
-	case res.Err != nil:
-		note = "sandbox gagal: " + res.Err.Error()
-	case res.ExitCode != 0:
-		note = fmt.Sprintf("sandbox keluar dengan kode %d", res.ExitCode)
 	}
+	r.park(ctx, t, note)
+}
+
+func (r *Runner) note(res Result) string {
+	switch {
+	case res.TimedOut:
+		return fmt.Sprintf("timeout setelah %s", r.Timeout)
+	case res.Err != nil:
+		return "sandbox gagal: " + res.Err.Error()
+	case res.ExitCode != 0:
+		return fmt.Sprintf("sandbox keluar dengan kode %d", res.ExitCode)
+	}
+	return "sandbox selesai tanpa menutup sesi"
+}
+
+// park fails the ticket's open sessions with note and moves a ticket that is
+// still in backlog or in_progress to pending, for a human to look at.
+func (r *Runner) park(ctx context.Context, t *Ticket, note string) {
 	for _, se := range t.Sessions {
 		if se.Status == "running" {
 			if err := r.Board.FailSession(ctx, se.ID, note); err != nil {
