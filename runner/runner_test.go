@@ -29,6 +29,21 @@ func (b *fakeBoard) Move(_ context.Context, id, status string) error {
 	b.calls = append(b.calls, call{"move", id, status})
 	return nil
 }
+func (b *fakeBoard) Report(_ context.Context, id, note string) error {
+	b.calls = append(b.calls, call{"report", id, note})
+	return nil
+}
+
+type fakePublisher struct {
+	jobs []Job
+	url  string
+	err  error
+}
+
+func (p *fakePublisher) Publish(_ context.Context, j Job, outDir string) (string, error) {
+	p.jobs = append(p.jobs, j)
+	return p.url, p.err
+}
 
 type fakeSandbox struct {
 	started []Job
@@ -44,7 +59,8 @@ func (s *fakeSandbox) Start(_ context.Context, j Job) <-chan Result {
 func (s *fakeSandbox) Kill(id string) { s.killed = append(s.killed, id) }
 
 func newRunner(b *fakeBoard, s *fakeSandbox) *Runner {
-	return &Runner{Board: b, Sandbox: s, Timeout: 60 * time.Minute, Log: log.New(io.Discard, "", 0)}
+	return &Runner{Board: b, Sandbox: s, Publisher: &fakePublisher{url: "https://github.com/x/y/pull/1"},
+		Timeout: 60 * time.Minute, Log: log.New(io.Discard, "", 0)}
 }
 
 var t0 = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
@@ -314,5 +330,90 @@ func TestDockerNetwork(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(dockerSandbox{Image: "img"}.args(Job{TicketID: "a"}), " "), "--network") {
 		t.Fatal("tanpa Network, docker memakai default")
+	}
+}
+
+// finish runs one ticket through the runner and ends it with res, with the
+// ticket in the given state when the sandbox exits.
+func finish(t *testing.T, after Ticket, res Result, pub *fakePublisher) *fakeBoard {
+	t.Helper()
+	b := &fakeBoard{tickets: []Ticket{{ID: after.ID, Title: after.Title, Status: "backlog", AIAllowed: true, Repo: "Rzq12/test123"}}}
+	s := &fakeSandbox{}
+	r := newRunner(b, s)
+	r.Publisher = pub
+	r.Tick(context.Background())
+	b.tickets = []Ticket{after}
+	s.done <- res
+	r.Tick(context.Background())
+	return b
+}
+
+func TestPublishesPRAfterCleanRun(t *testing.T) {
+	pub := &fakePublisher{url: "https://github.com/Rzq12/test123/pull/7"}
+	b := finish(t, Ticket{ID: "a", Title: "a", Status: "testing", AIAllowed: true, Sessions: []Session{{ID: "s1", Status: "done"}}},
+		Result{Out: "/tmp/x", HasBundle: true}, pub)
+	if len(pub.jobs) != 1 || pub.jobs[0].Repo != "Rzq12/test123" {
+		t.Fatalf("publish jobs = %+v", pub.jobs)
+	}
+	want := []call{{"report", "a", "PR dibuka: https://github.com/Rzq12/test123/pull/7"}}
+	if !equalCalls(b.calls, want) {
+		t.Fatalf("calls = %v, mau %v", b.calls, want)
+	}
+}
+
+func TestPublishMovesForgottenTicketToTesting(t *testing.T) {
+	pub := &fakePublisher{url: "https://github.com/x/y/pull/2"}
+	b := finish(t, Ticket{ID: "a", Title: "a", Status: "in_progress", AIAllowed: true, Sessions: []Session{{ID: "s1", Status: "running"}}},
+		Result{Out: "/tmp/x", HasBundle: true}, pub)
+	want := []call{
+		{"fail", "s1", "sandbox selesai tanpa menutup sesi"},
+		{"report", "a", "PR dibuka: https://github.com/x/y/pull/2"},
+		{"move", "a", "testing"},
+	}
+	if !equalCalls(b.calls, want) {
+		t.Fatalf("calls = %v, mau %v", b.calls, want)
+	}
+}
+
+func TestPublishFailureParksTicket(t *testing.T) {
+	pub := &fakePublisher{err: errors.New("push ditolak")}
+	b := finish(t, Ticket{ID: "a", Title: "a", Status: "testing", AIAllowed: true, Sessions: []Session{{ID: "s1", Status: "done"}}},
+		Result{Out: "/tmp/x", HasBundle: true}, pub)
+	want := []call{{"report", "a", "gagal menerbitkan PR: push ditolak"}, {"move", "a", "pending"}}
+	if !equalCalls(b.calls, want) {
+		t.Fatalf("calls = %v, mau %v", b.calls, want)
+	}
+}
+
+func TestNoPublishWithoutCleanRun(t *testing.T) {
+	cases := map[string]Result{
+		"exit 1":       {ExitCode: 1, Out: "/tmp/x", HasBundle: true},
+		"timeout":      {TimedOut: true, ExitCode: -1, Out: "/tmp/x", HasBundle: true},
+		"tanpa bundle": {Out: "/tmp/x"},
+	}
+	for name, res := range cases {
+		t.Run(name, func(t *testing.T) {
+			pub := &fakePublisher{url: "u"}
+			finish(t, Ticket{ID: "a", Title: "a", Status: "in_progress", AIAllowed: true}, res, pub)
+			if len(pub.jobs) != 0 {
+				t.Fatalf("tidak boleh publish: %+v", pub.jobs)
+			}
+		})
+	}
+}
+
+func TestNoPublishAfterRevoke(t *testing.T) {
+	b := &fakeBoard{tickets: []Ticket{{ID: "a", Title: "a", Status: "backlog", AIAllowed: true, Repo: "x/y"}}}
+	s := &fakeSandbox{}
+	pub := &fakePublisher{url: "u"}
+	r := newRunner(b, s)
+	r.Publisher = pub
+	r.Tick(context.Background())
+	b.tickets = []Ticket{{ID: "a", Title: "a", Status: "in_progress"}}
+	r.Tick(context.Background())
+	s.done <- Result{Out: "/tmp/x", HasBundle: true}
+	r.Tick(context.Background())
+	if len(pub.jobs) != 0 {
+		t.Fatal("izin dicabut: hasil tidak boleh diterbitkan")
 	}
 }

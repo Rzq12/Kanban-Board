@@ -4,6 +4,10 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- Sandbox AI runner tidak lagi menerima token GitHub. Runner meng-clone repo di host dan menyalinnya ke sandbox; agent hanya commit secara lokal, lalu runner yang push branch `ai/...` dan membuka PR.
+
 ### Added
 
 - Centang **Boleh dikerjakan AI** dan field **Repo GitHub** di tiket. Tanpa centang, semua tool MCP yang mengubah data menolak tiket itu; `create_ticket` lewat MCP selalu membuat tiket tanpa centang. Database v0.3.0 dimigrasikan otomatis (skema v2).

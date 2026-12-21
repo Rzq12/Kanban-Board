@@ -56,9 +56,10 @@ func main() {
 			Base: strings.TrimRight(os.Getenv("BOARD_URL"), "/"), User: os.Getenv("BOARD_USER"), Pass: os.Getenv("BOARD_PASS"),
 			Client: &http.Client{Timeout: 30 * time.Second},
 		},
-		Sandbox: dockerSandbox{Image: image, Network: os.Getenv("SANDBOX_NETWORK"), Timeout: timeout},
-		Timeout: timeout,
-		Log:     logger,
+		Publisher: newGitPublisher(),
+		Sandbox:   dockerSandbox{Image: image, Network: os.Getenv("SANDBOX_NETWORK"), Timeout: timeout},
+		Timeout:   timeout,
+		Log:       logger,
 	}
 	r.Recover(orphans)
 	logger.Printf("kanban-runner jalan: board %s, image %s, timeout %s, poll %s", os.Getenv("BOARD_URL"), image, timeout, poll)
