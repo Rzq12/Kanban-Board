@@ -12,6 +12,7 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 - Centang **Boleh dikerjakan AI** dan field **Repo GitHub** di tiket. Tanpa centang, semua tool MCP yang mengubah data menolak tiket itu; `create_ticket` lewat MCP selalu membuat tiket tanpa centang. Database v0.3.0 dimigrasikan otomatis (skema v2).
 - `runner/`: AI runner yang mengerjakan tiket bercentang satu per satu di sandbox Docker, lalu membuka PR dan memindahkan tiket ke Testing (atau Pending kalau gagal atau butuh manusia).
+- Backup database harian dengan flag `-backup-dir`, menyimpan 14 file terbaru (`-backup-keep`). Setiap backup dicek integritasnya. Image Docker menyimpannya di `/data/backup`.
 - `Dockerfile` (multi-stage, image distroless nonroot) untuk menjalankan board di container. Server mendengarkan di `0.0.0.0:8080` dan menyimpan database di volume `/data`.
 
 ## [0.3.0] - 2026-12-20

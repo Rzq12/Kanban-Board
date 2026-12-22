@@ -19,7 +19,15 @@ Lalu buka http://127.0.0.1:8080. Opsi: `-addr 127.0.0.1:9000` untuk mengganti po
 
 ### Penyimpanan
 
-Data ada di tabel `workspaces`, `tickets`, `criteria`, dan `sessions`. Setiap perubahan hanya menulis tiket yang berubah dalam satu transaksi. Kalau penyimpanan gagal, request dijawab 500 dan board kembali ke isi database. Database memakai mode WAL, jadi untuk backup saat server berjalan gunakan `sqlite3 kanban.db ".backup backup.db"`, bukan menyalin file `.db` begitu saja. Database hanya boleh dibuka oleh satu proses server.
+Data ada di tabel `workspaces`, `tickets`, `criteria`, dan `sessions`. Setiap perubahan hanya menulis tiket yang berubah dalam satu transaksi. Kalau penyimpanan gagal, request dijawab 500 dan board kembali ke isi database. Database hanya boleh dibuka oleh satu proses server.
+
+### Backup
+
+Jalankan dengan `-backup-dir path\ke\backup` untuk menyimpan satu salinan database per hari (`kanban-<tanggal>-<jam UTC>.db`). Yang disimpan 14 file terbaru; ubah dengan `-backup-keep`. File lain di folder itu tidak disentuh. Image Docker sudah menyalakannya di `/data/backup`.
+
+Folder backup di disk atau volume yang sama melindungi dari salah edit dan database rusak, tapi tidak dari disk atau server yang hilang. Salin folder itu ke tempat lain secara berkala. File backup boleh disalin kapan saja, sedangkan `kanban.db` memakai mode WAL dan jangan disalin begitu saja saat server berjalan.
+
+Memulihkan: hentikan server, hapus `kanban.db-wal` dan `kanban.db-shm` kalau ada, ganti `kanban.db` dengan file backup yang dipilih, lalu jalankan lagi.
 
 Pindah dari v0.1/v0.2, yang masih memakai `data.json`. Hentikan server dulu, lalu jalankan sekali:
 
@@ -36,7 +44,7 @@ docker build -t kanban .
 docker run -d -p 127.0.0.1:8080:8080 -v kanban-data:/data kanban
 ```
 
-Di dalam container server mendengarkan di `0.0.0.0:8080` dan database ada di `/data/kanban.db`, jadi pasang volume di `/data` supaya data tidak hilang. Board tetap tidak punya autentikasi: kalau dipasang di balik domain, lindungi dengan basic auth atau proteksi lain di reverse proxy.
+Di dalam container server mendengarkan di `0.0.0.0:8080` dan database ada di `/data/kanban.db` (backup di `/data/backup`), jadi pasang volume di `/data` supaya data tidak hilang. Board tetap tidak punya autentikasi: kalau dipasang di balik domain, lindungi dengan basic auth atau proteksi lain di reverse proxy.
 
 Secara default server hanya mendengarkan di 127.0.0.1 dan tidak memakai autentikasi, jadi jangan diekspos ke jaringan tanpa proteksi (lihat bagian Docker).
 
