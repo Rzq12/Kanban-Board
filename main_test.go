@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -260,6 +261,84 @@ func TestImportJSON(t *testing.T) {
 	tk := reopened.data.Tickets[0]
 	if tk.Status != "testing" || len(tk.Sessions) != 1 || !tk.Acceptance[0].Done || tk.Sessions[0].UpdatedAt.Minute() != 5 {
 		t.Errorf("tiket hasil import tidak lengkap: %+v", tk)
+	}
+}
+
+// A browser attaches stored basic auth credentials to requests other sites make,
+// so writes from another origin must be refused before they reach the store.
+func TestRESTRefusesCrossSiteWrites(t *testing.T) {
+	s := newTestServer(t)
+	send := func(method, path string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "https://kanban.example.com"+path,
+			strings.NewReader(`{"workspaceId":"personal","title":"x","aiAllowed":true}`))
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		s.h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, c := range []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{
+		{"agent tanpa header browser", nil, http.StatusOK},
+		{"board sendiri", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://kanban.example.com"}, http.StatusOK},
+		{"board sendiri, browser lama", map[string]string{"Origin": "https://kanban.example.com"}, http.StatusOK},
+		{"situs lain", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+		{"situs lain, browser lama", map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden},
+		{"subdomain lain", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://blog.example.com"}, http.StatusForbidden},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := send("POST", "/api/tickets", c.headers)
+			if rec.Code != c.want {
+				t.Fatalf("status %d, mau %d", rec.Code, c.want)
+			}
+			var e map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil {
+				t.Fatalf("jawaban harus JSON: %q", rec.Body.String())
+			}
+			if c.want == http.StatusForbidden && e["error"] == nil {
+				t.Errorf("jawaban 403 tanpa pesan error: %v", e)
+			}
+		})
+	}
+	// Following a link to the board from another site must keep working.
+	if rec := send("GET", "/", map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusOK {
+		t.Errorf("GET lintas situs: status %d, mau 200", rec.Code)
+	}
+}
+
+// A form opened before an agent moved the ticket must not silently move it back.
+func TestUpdateRefusesStaleTicket(t *testing.T) {
+	s := newTestServer(t)
+	opened := s.createTicket(nil)
+	path := "/api/tickets/" + opened.ID
+	var moved Ticket
+	if code := s.do("POST", path+"/move", map[string]any{"status": "testing"}, &moved); code != http.StatusOK {
+		t.Fatalf("move: status %d", code)
+	}
+
+	opened.Title = "Judul baru"
+	if code := s.do("PUT", path, opened, nil); code != http.StatusConflict {
+		t.Fatalf("form lama: status %d, mau 409", code)
+	}
+	var state Data
+	s.do("GET", "/api/state", nil, &state)
+	if got := state.Tickets[0]; got.Status != "testing" || got.Title != "Tiket" {
+		t.Fatalf("form lama mengubah tiket: %+v", got)
+	}
+
+	moved.Title = "Judul baru"
+	var saved Ticket
+	if code := s.do("PUT", path, moved, &saved); code != http.StatusOK || saved.Title != "Judul baru" || saved.Status != "testing" {
+		t.Fatalf("form terbaru: status %d, %+v", code, saved)
+	}
+
+	// Clients that never sent updatedAt keep working.
+	if code := s.do("PUT", path, map[string]any{"workspaceId": "personal", "title": "y"}, nil); code != http.StatusOK {
+		t.Fatalf("tanpa updatedAt: status %d", code)
 	}
 }
 

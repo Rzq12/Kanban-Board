@@ -24,7 +24,7 @@ const mcpInstructions = `Kanban board untuk kerja agent. Alur yang diharapkan:
 1. get_board untuk melihat tiket. Ambil tiket, lalu start_session (pakai parentId kalau kamu sub-agent).
 2. Selama bekerja, panggil update_session minimal tiap beberapa menit: itu heartbeat. Sesi yang diam lebih dari 15 menit ditandai stuck di board.
 3. Centang acceptance criteria dengan set_criterion, lalu move_ticket ke "testing" saat siap direview.
-4. Done butuh semua kriteria terpenuhi; tiket risiko medium/high juga butuh approval manusia di board. Agent tidak bisa memberi approval atau menurunkan risiko.`
+4. Done butuh semua kriteria terpenuhi; tiket risiko medium/high juga butuh approval manusia di board. Agent tidak bisa memberi approval atau menurunkan risiko, dan mengubah judul, spesifikasi, kriteria, atau risiko membatalkan approval yang sudah ada.`
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -247,7 +247,7 @@ var mcpTools = []mcpTool{
 	{
 		Name:        "update_ticket",
 		Target:      targetByID("id"),
-		Description: "Ubah judul, project, spesifikasi, atau tambah acceptance criteria. Risiko hanya bisa dinaikkan; approval hanya dari board.",
+		Description: "Ubah judul, project, spesifikasi, atau tambah acceptance criteria. Risiko hanya bisa dinaikkan; approval hanya dari board, dan dibatalkan kalau judul, spesifikasi, kriteria, atau risiko berubah.",
 		Schema: obj(map[string]any{
 			"id":            str("id tiket"),
 			"title":         str("judul baru"),
@@ -428,8 +428,9 @@ func toolCreateTicket(s *Store, args json.RawMessage) (any, error) {
 
 var riskRank = map[string]int{"low": 0, "medium": 1, "high": 2}
 
-// toolUpdateTicket is a partial update. It keeps the human approval as is and
-// refuses to lower the risk, so an agent cannot talk its way past the review gate.
+// toolUpdateTicket is a partial update. It refuses to lower the risk and drops
+// the human approval when what was approved changes, so an agent cannot talk its
+// way past the review gate.
 func toolUpdateTicket(s *Store, args json.RawMessage) (any, error) {
 	var in struct {
 		ID            string
@@ -472,6 +473,9 @@ func toolUpdateTicket(s *Store, args json.RawMessage) (any, error) {
 	}
 	for _, c := range in.AddAcceptance {
 		next.Acceptance = append(next.Acceptance, Criterion{Text: c})
+	}
+	if next.Title != t.Title || next.Description != t.Description || next.Risk != t.Risk || len(in.AddAcceptance) > 0 {
+		next.Approved = false
 	}
 	return s.invoke(s.updateTicket, in.ID, next)
 }
