@@ -4,6 +4,15 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 
 ## [Unreleased]
 
+### Security
+
+- REST API menolak request tulis yang dikirim browser dari situs lain (403). Sebelumnya, situs lain bisa membuat tiket bercentang **Boleh dikerjakan AI** memakai login basic auth yang tersimpan di browser. Agent dan skrip tidak terpengaruh.
+- Approval dibatalkan kalau agent mengubah judul, spesifikasi, kriteria, atau risiko tiket lewat `update_ticket`, jadi perubahan setelah approval harus dilihat manusia lagi.
+
+### Fixed
+
+- Menyimpan form tiket yang sudah lama terbuka tidak lagi menimpa perubahan yang masuk sesudahnya, misalnya mengembalikan tiket dari Testing ke Backlog. `PUT /api/tickets/{id}` menerima `updatedAt` dan menjawab 409 kalau tiketnya sudah berubah; form lalu mengambil versi terbaru tanpa membuang isianmu.
+
 ### Changed
 
 - Sandbox AI runner tidak lagi menerima token GitHub. Runner meng-clone repo di host dan menyalinnya ke sandbox; agent hanya commit secara lokal, lalu runner yang push branch `ai/...` dan membuka PR.

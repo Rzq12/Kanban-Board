@@ -292,11 +292,20 @@ func (s *Store) updateTicket(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var in ticketInput
+	var in struct {
+		ticketInput
+		// UpdatedAt is the version the client edited. The update replaces every
+		// field, so saving an older version would undo what others changed since.
+		// Clients that leave it out skip the check.
+		UpdatedAt *time.Time `json:"updatedAt"`
+	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	if err := s.normalize(&in); err != nil {
+	if in.UpdatedAt != nil && !in.UpdatedAt.Equal(t.UpdatedAt) {
+		return nil, conflict("tiket sudah berubah sejak dibuka; muat ulang sebelum menyimpan")
+	}
+	if err := s.normalize(&in.ticketInput); err != nil {
 		return nil, err
 	}
 	next := *t
@@ -470,6 +479,19 @@ func main() {
 	log.Fatal(http.ListenAndServe(*addr, newMux(store)))
 }
 
+// sameOriginWrites refuses writes that a browser sends on behalf of another
+// site. Behind a proxy with basic auth the browser attaches the stored login to
+// those too, so any page could otherwise create a ticket for the AI runner.
+// Agents and scripts send no Origin or Sec-Fetch-Site and are not affected.
+func sameOriginWrites(next http.Handler) http.Handler {
+	p := http.NewCrossOriginProtection()
+	p.AddInsecureBypassPattern("/mcp") // has its own check, which also allows localhost tools
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "permintaan dari situs lain ditolak"})
+	}))
+	return p.Handler(next)
+}
+
 func newMux(store *Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -496,5 +518,5 @@ func newMux(store *Store) http.Handler {
 		panic(err) // the web folder is embedded at compile time, so this cannot fail at runtime
 	}
 	mux.Handle("GET /", http.FileServerFS(static))
-	return mux
+	return sameOriginWrites(mux)
 }

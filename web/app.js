@@ -13,6 +13,7 @@ const POLL_MS = 5000;
 let state = { workspaces: [], tickets: [] };
 const ui = { ws: localStorage.getItem("ws"), project: "", query: "", view: "board" };
 let draft = null; // ticket being edited in the dialog
+let opened = null; // the saved version the dialog was filled from, to notice changes made meanwhile
 let knownStuck = null; // stuck session ids already reported; null until the first load
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,7 +26,7 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status });
   return data;
 }
 
@@ -235,22 +236,68 @@ function setupDragAndDrop() {
 }
 
 /* Ticket dialog */
+// Ticket fields the dialog edits, with the names used in messages.
+const FIELDS = {
+  title: "judul", workspaceId: "workspace", project: "proyek", repo: "repo", risk: "risk", status: "status",
+  description: "spec", acceptance: "acceptance criteria", aiAllowed: "izin AI", approved: "approval",
+};
+
+function getField(key) {
+  if (key === "acceptance") return draft.acceptance;
+  const input = $("#ticket-form")[key];
+  return input.type === "checkbox" ? input.checked : input.value;
+}
+
+function setField(key, value) {
+  if (key === "acceptance") {
+    draft.acceptance = structuredClone(value);
+    return;
+  }
+  const input = $("#ticket-form")[key];
+  if (input.type === "checkbox") input.checked = value;
+  else input.value = value ?? "";
+}
+
+// The ticket changed on the server while the dialog was open. Take over the
+// changes to fields the user left alone; fields both sides changed keep what
+// the user typed. Returns the names of both groups.
+function mergeLatest(latest) {
+  const text = (v) => JSON.stringify(v ?? "").replaceAll("\\r\\n", "\\n"); // a textarea drops the \r
+  const same = (a, b) => text(a) === text(b);
+  const taken = [];
+  const clashes = [];
+  for (const [key, name] of Object.entries(FIELDS)) {
+    const mine = getField(key);
+    if (same(latest[key], opened[key]) || same(latest[key], mine)) continue;
+    if (same(mine, opened[key])) {
+      setField(key, latest[key]);
+      taken.push(name);
+    } else {
+      clashes.push(name);
+    }
+  }
+  opened = structuredClone(latest);
+  renderAcceptance();
+  renderApprovalHint();
+  return { taken, clashes };
+}
+
+function staleMessage({ taken, clashes }) {
+  return ["Tiket ini berubah sejak kamu buka.",
+    taken.length ? `Diperbarui ke versi terbaru: ${taken.join(", ")}.` : "",
+    clashes.length ? `Diubah juga di tempat lain, isianmu dipertahankan: ${clashes.join(", ")}.` : "",
+    "Periksa, lalu simpan lagi."].filter(Boolean).join(" ");
+}
+
 function openTicket(ticket, status = "backlog") {
   draft = ticket
     ? structuredClone(ticket)
     : { workspaceId: ui.ws, project: ui.project || "", title: "", description: "", acceptance: [], risk: "low", approved: false, aiAllowed: false, repo: "", status };
+  opened = structuredClone(draft);
   const f = $("#ticket-form");
   f.workspaceId.innerHTML = state.workspaces.map((w) => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
   f.status.innerHTML = COLUMNS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-  f.title.value = draft.title;
-  f.workspaceId.value = draft.workspaceId;
-  f.project.value = draft.project;
-  f.risk.value = draft.risk;
-  f.status.value = draft.status;
-  f.description.value = draft.description;
-  f.approved.checked = draft.approved;
-  f.aiAllowed.checked = draft.aiAllowed;
-  f.repo.value = draft.repo || "";
+  for (const key of Object.keys(FIELDS)) setField(key, draft[key]);
   $("#form-error").hidden = true;
   $("#delete-ticket").hidden = !draft.id;
   $("#sessions-panel").hidden = !draft.id;
@@ -332,28 +379,28 @@ function setupDialog() {
   });
   f.risk.addEventListener("change", renderApprovalHint);
 
-  f.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const body = {
-      title: f.title.value,
-      workspaceId: f.workspaceId.value,
-      project: f.project.value,
-      risk: f.risk.value,
-      status: f.status.value,
-      description: f.description.value,
-      approved: f.approved.checked,
-      aiAllowed: f.aiAllowed.checked,
-      repo: f.repo.value.trim(),
-      acceptance: draft.acceptance,
-    };
+  const save = async () => {
+    const body = Object.fromEntries(Object.keys(FIELDS).map((key) => [key, getField(key)]));
     try {
-      if (draft.id) await api("PUT", `/api/tickets/${draft.id}`, body);
+      if (draft.id) await api("PUT", `/api/tickets/${draft.id}`, { ...body, updatedAt: opened.updatedAt });
       else await api("POST", "/api/tickets", body);
       dialog.close();
       await load();
     } catch (err) {
-      showError(err.message);
+      if (err.status !== 409 || !draft?.id) return showError(err.message);
+      await load();
+      if (!draft) return; // closed while loading
+      const latest = ticketById(draft.id);
+      // The review gate answers 409 too; then the ticket itself did not change.
+      if (!latest || latest.updatedAt === opened.updatedAt) return showError(err.message);
+      const merged = mergeLatest(latest);
+      if (!merged.taken.length && !merged.clashes.length) return save();
+      showError(staleMessage(merged));
     }
+  };
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    save();
   });
 
   $("#cancel").addEventListener("click", () => dialog.close());
@@ -381,6 +428,11 @@ function setupDialog() {
       $("#session-note").value = "";
       $("#form-error").hidden = true;
       await load();
+      // Starting a session can move the ticket to In Progress; show that in the form.
+      const latest = draft && ticketById(draft.id);
+      if (!latest) return;
+      const merged = mergeLatest(latest);
+      if (merged.clashes.length) showError(staleMessage(merged));
     } catch (err) {
       showError(err.message);
     }

@@ -175,10 +175,19 @@ func TestMCPAgentFlow(t *testing.T) {
 		t.Fatalf("approve: %d", code)
 	}
 	s.tool("update_ticket", map[string]any{"id": tk.ID, "description": "pakai OAuth", "addAcceptance": []string{"docs"}}, &tk)
-	if !tk.Approved || tk.Description != "pakai OAuth" || len(tk.Acceptance) != 3 || len(tk.Sessions) != 2 {
+	if tk.Description != "pakai OAuth" || len(tk.Acceptance) != 3 || len(tk.Sessions) != 2 {
 		t.Fatalf("update_ticket lost fields: %+v", tk)
 	}
 	s.tool("set_criterion", map[string]any{"ticketId": tk.ID, "index": 2, "done": true}, nil)
+	// The approval was for the old spec, so the human has to look again.
+	if r := s.tool("move_ticket", map[string]any{"id": tk.ID, "status": "done"}, nil); !r.IsError {
+		t.Fatal("done after the agent changed an approved spec should be refused")
+	}
+	s.tool("get_ticket", map[string]any{"id": tk.ID}, &current)
+	current.Approved = true
+	if code := s.do("PUT", "/api/tickets/"+tk.ID, current, nil); code != http.StatusOK {
+		t.Fatalf("approve again: %d", code)
+	}
 	s.tool("move_ticket", map[string]any{"id": tk.ID, "status": "done"}, &tk)
 	if tk.Status != "done" {
 		t.Fatalf("status = %s", tk.Status)
@@ -194,6 +203,42 @@ func TestMCPAgentFlow(t *testing.T) {
 	reopened := openTestStore(t, s.path)
 	if got, _ := reopened.ticket(tk.ID); got == nil || got.Status != "done" {
 		t.Fatal("MCP changes were not persisted")
+	}
+}
+
+func TestMCPSpecChangeCancelsApproval(t *testing.T) {
+	s := newTestServer(t)
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want bool
+	}{
+		{"spec", map[string]any{"description": "spec baru"}, false},
+		{"judul", map[string]any{"title": "Judul baru"}, false},
+		{"kriteria", map[string]any{"addAcceptance": []string{"b"}}, false},
+		{"risiko", map[string]any{"risk": "high"}, false},
+		{"isi yang sama", map[string]any{"title": "Tiket", "description": "spec", "risk": "medium"}, true},
+		{"project", map[string]any{"project": "web"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tk := s.createTicket(map[string]any{
+				"description": "spec", "risk": "medium", "approved": true, "aiAllowed": true, "repo": "a/b",
+				"acceptance": []map[string]any{{"text": "a"}},
+			})
+			// Ticking a criterion is progress on the approved spec, not a change to it.
+			s.tool("set_criterion", map[string]any{"ticketId": tk.ID, "index": 0, "done": true}, &tk)
+			if !tk.Approved {
+				t.Fatal("set_criterion membatalkan approval")
+			}
+			c.args["id"] = tk.ID
+			s.tool("update_ticket", c.args, &tk)
+			if tk.Approved != c.want {
+				t.Errorf("approved = %v, mau %v", tk.Approved, c.want)
+			}
+			if !tk.AIAllowed || tk.Repo != "a/b" {
+				t.Errorf("izin AI atau repo hilang: %+v", tk)
+			}
+		})
 	}
 }
 

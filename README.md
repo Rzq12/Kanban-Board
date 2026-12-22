@@ -71,7 +71,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/tickets/<ticketId>/move
 | GET | `/api/state` | Semua workspace dan tiket |
 | POST | `/api/workspaces` | `{name}` |
 | POST | `/api/tickets` | Buat tiket |
-| PUT | `/api/tickets/{id}` | Ubah tiket (sesi tidak ikut diubah) |
+| PUT | `/api/tickets/{id}` | Ganti isi tiket (sesi tidak ikut diubah). Sertakan `updatedAt` dari tiket yang dibaca supaya versi lama ditolak dengan 409 |
 | DELETE | `/api/tickets/{id}` | Hapus tiket |
 | POST | `/api/tickets/{id}/move` | `{status, order?}` |
 | POST | `/api/tickets/{id}/sessions` | `{agent, parentId?, note?}` |
@@ -101,7 +101,7 @@ claude mcp add --transport http kanban http://127.0.0.1:8080/mcp
 
 Agent hanya boleh mengubah tiket yang dicentang **Boleh dikerjakan AI** di board. Untuk tiket lain, semua tool yang mengubah data menjawab `tiket ini tidak boleh dikerjakan AI`; membaca tetap boleh. Tiket yang dibuat agent lewat `create_ticket` selalu tanpa centang ini.
 
-Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan risiko tiket, dan tidak bisa menghapus apa pun. Ketiganya hanya bisa dilakukan manusia di board. Request yang membawa header `Origin` dari situs lain ditolak (403).
+Batasan yang disengaja: agent tidak bisa memberi approval, tidak bisa menurunkan risiko tiket, dan tidak bisa menghapus apa pun. Ketiganya hanya bisa dilakukan manusia di board. Kalau agent mengubah judul, spesifikasi, kriteria, atau risiko tiket yang sudah di-approve, approval-nya dibatalkan. Request yang membawa header `Origin` dari situs lain ditolak (403), baik di `/mcp` maupun di REST API.
 
 Server ini belum punya autentikasi sendiri. Biarkan tetap di `127.0.0.1` dan akses dari mesin lain lewat SSH tunnel atau Tailscale, atau pasang di balik reverse proxy dengan basic auth (seperti yang dipakai AI runner di bawah).
 
