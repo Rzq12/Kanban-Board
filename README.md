@@ -110,6 +110,7 @@ Server ini belum punya autentikasi sendiri. Biarkan tetap di `127.0.0.1` dan aks
 Tiket yang dicentang **Boleh dikerjakan AI** dikerjakan otomatis oleh Claude Code. Tiket tanpa centang tidak disentuh: runner tidak mengambilnya, dan MCP menolak setiap perubahan dari agent.
 
 - **Repo GitHub** (`owner/name`) di form menentukan tempat agent bekerja. Agent hanya commit secara lokal di sandbox. Setelah sandbox selesai, runner yang push branch `ai/<id>-<judul>` dan membuka PR, lalu tiket pindah ke Testing. Merge tetap kamu yang lakukan.
+- **Revisi PR.** Pindahkan tiket dari Testing kembali ke Backlog selagi PR-nya masih terbuka. Agent melanjutkan branch yang sama dengan membaca komentar review di PR, lalu runner menambahkan commit ke PR itu. Hanya komentar dari pemilik, anggota, dan kolaborator repo yang diteruskan ke agent; komentar orang lain, bot, dan thread yang sudah *resolved* dilewati. Kalau PR-nya sudah di-merge atau ditutup, tiket dikerjakan dari awal di branch baru (`ai/<id>-<judul>-2`).
 - Tanpa repo, agent menulis hasilnya (riset, dokumen, rencana) di tiket lalu memindahkannya ke Pending.
 - Runner memeriksa board setiap menit dan mengerjakan satu tiket sekaligus, maksimal 60 menit per tiket.
 - Setiap tiket dikerjakan di container sekali pakai (`runner/sandbox`) tanpa volume host, tanpa docker socket, dan tanpa capability.

@@ -175,3 +175,17 @@ Log ke journald.
 Dengan ini agent secara teknis tidak bisa push, merge, atau menghapus apa pun di GitHub. Branch protection tetap disarankan kalau tersedia, tapi bukan lagi pengaman utama.
 
 **Revisi (masih 2026-12-21).** Pengguna memilih memakai token GitHub yang sudah ada (classic PAT dengan scope luas) dan tidak membuat token read-only. Supaya token itu tidak masuk ke sandbox, runner yang meng-clone repo di host (lewat credential helper, jadi token tidak tersimpan di clone), lalu menyalinnya ke `/work/repo` dengan `docker cp --archive` sebelum container dijalankan (`docker create`, lalu `docker start --attach`). Sandbox tidak menerima token GitHub apa pun, dan `GH_READ_TOKEN` tidak dipakai.
+
+## Perubahan 2026-12-22: revisi PR
+
+**Kenapa.** Tiket yang dikembalikan ke Backlog dikerjakan ulang dari branch default. Push-nya ditolak karena branch `ai/...` yang lama masih ada, jadi hasil kerja agent hilang.
+
+**Yang berubah.**
+
+- **Runner menyiapkan branch sebelum sandbox jalan.** Runner mencari branch `ai/<ticketId>` atau `ai/<ticketId>-*` di repo tiket. Pencocokan memakai id, karena judul tiket bisa berubah.
+  - Ada PR terbuka: job memakai branch PR itu. Setelah selesai, runner hanya push, tidak membuka PR baru.
+  - Tidak ada PR terbuka tapi nama branch-nya terpakai (PR sudah di-merge atau ditutup): job memakai nama baru dengan akhiran `-2`, `-3`, dan seterusnya.
+  - Pencarian gagal: tiket diparkir di Pending dengan catatan penyebabnya.
+- **Review diteruskan sebagai file.** Runner menulis komentar PR ke `/work/pr-feedback.md` di sandbox, di luar repo supaya tidak ikut ter-commit. Sandbox tetap tidak menerima token GitHub.
+- **Hanya komentar tepercaya.** Di repo publik siapa pun bisa berkomentar, dan agent bertindak berdasarkan isi file itu. Jadi hanya komentar dengan `authorAssociation` `OWNER`, `MEMBER`, atau `COLLABORATOR` yang diteruskan. PR dari fork diabaikan. Thread yang sudah resolved dilewati.
+- **Hanya menambah commit.** Runner tidak pernah force push, jadi riwayat PR yang sudah direview tidak berubah.

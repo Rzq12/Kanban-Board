@@ -11,6 +11,7 @@ Semua perubahan penting dicatat di sini. Formatnya mengikuti [Keep a Changelog](
 ### Added
 
 - Centang **Boleh dikerjakan AI** dan field **Repo GitHub** di tiket. Tanpa centang, semua tool MCP yang mengubah data menolak tiket itu; `create_ticket` lewat MCP selalu membuat tiket tanpa centang. Database v0.3.0 dimigrasikan otomatis (skema v2).
+- AI runner bisa merevisi PR. Tiket yang kembali ke Backlog selagi PR-nya terbuka dilanjutkan di branch yang sama, dengan komentar review dari pemilik dan kolaborator repo sebagai masukan. Sebelumnya tiket itu dikerjakan ulang dari awal dan push-nya ditolak. Bangun ulang image sandbox bersama runner untuk memakainya.
 - `runner/`: AI runner yang mengerjakan tiket bercentang satu per satu di sandbox Docker, lalu membuka PR dan memindahkan tiket ke Testing (atau Pending kalau gagal atau butuh manusia).
 - `Dockerfile` (multi-stage, image distroless nonroot) untuk menjalankan board di container. Server mendengarkan di `0.0.0.0:8080` dan menyimpan database di volume `/data`.
 
