@@ -13,7 +13,7 @@ func TestDockerArgsKeepSecretsOut(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-secret")
 	t.Setenv("BOARD_PASS", "boardpass")
 	d := dockerSandbox{Image: "kanban-sandbox:latest", Timeout: time.Hour}
-	args := d.args(Job{TicketID: "abc", Title: "Judul", Repo: "Rzq12/test123", Branch: "ai/abc-judul"})
+	args := d.args(Job{TicketID: "abc", Title: "Judul", Repo: "Rzq12/test123", Branch: "ai/abc-judul", PR: "https://github.com/Rzq12/test123/pull/3"})
 	joined := strings.Join(args, " ")
 
 	for _, secret := range []string{"ghp_secret", "github_pat_readsecret", "sk-ant-oat-secret", "boardpass"} {
@@ -25,6 +25,7 @@ func TestDockerArgsKeepSecretsOut(t *testing.T) {
 		"create --name kanban-ai-abc", "--memory 4g", "--cpus 2", "--pids-limit 512",
 		"--cap-drop ALL", "--security-opt no-new-privileges",
 		"-e TICKET_ID=abc", "-e REPO=Rzq12/test123", "-e BRANCH=ai/abc-judul", "-e TICKET_TITLE=Judul",
+		"-e PR_URL=https://github.com/Rzq12/test123/pull/3",
 		"-e BOARD_URL", "-e BOARD_USER", "-e BOARD_PASS", "-e CLAUDE_CODE_OAUTH_TOKEN",
 	} {
 		if !strings.Contains(joined, want) {

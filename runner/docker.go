@@ -34,7 +34,7 @@ func (d dockerSandbox) args(j Job) []string {
 	return append(a,
 		"--memory", "4g", "--cpus", "2", "--pids-limit", "512",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "TICKET_ID="+j.TicketID, "-e", "REPO="+j.Repo, "-e", "BRANCH="+j.Branch, "-e", "TICKET_TITLE="+j.Title,
+		"-e", "TICKET_ID="+j.TicketID, "-e", "REPO="+j.Repo, "-e", "BRANCH="+j.Branch, "-e", "TICKET_TITLE="+j.Title, "-e", "PR_URL="+j.PR,
 		"-e", "BOARD_URL", "-e", "BOARD_USER", "-e", "BOARD_PASS", "-e", "CLAUDE_CODE_OAUTH_TOKEN",
 		d.Image,
 	)
@@ -78,7 +78,8 @@ func (d dockerSandbox) Start(ctx context.Context, j Job) <-chan Result {
 }
 
 // prepare creates the container and, for a ticket with a repo, clones it on
-// the host and copies it to /work/repo, owned by the sandbox user.
+// the host and copies it to /work/repo, owned by the sandbox user. The review
+// of the pull request being revised goes next to it, outside the repo.
 func (d dockerSandbox) prepare(ctx context.Context, j Job, name string) error {
 	if out, err := exec.CommandContext(ctx, "docker", d.args(j)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("docker create: %v: %s", err, strings.TrimSpace(string(out)))
@@ -99,6 +100,16 @@ func (d dockerSandbox) prepare(ctx context.Context, j Job, name string) error {
 		return err
 	}
 	if out, err := exec.CommandContext(ctx, "docker", "cp", "--archive", filepath.Join(tmp, "repo"), name+":/work/repo").CombinedOutput(); err != nil {
+		return fmt.Errorf("docker cp: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if j.PR == "" {
+		return nil
+	}
+	feedback := filepath.Join(tmp, "pr-feedback.md")
+	if err := os.WriteFile(feedback, []byte(j.Feedback), 0o644); err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "docker", "cp", "--archive", feedback, name+":/work/pr-feedback.md").CombinedOutput(); err != nil {
 		return fmt.Errorf("docker cp: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -13,6 +13,9 @@ import (
 // Job is one ticket handed to a sandbox.
 type Job struct {
 	TicketID, Title, Repo, Branch string
+	// PR is the open pull request this job revises, and Feedback its review;
+	// both are empty for new work.
+	PR, Feedback string
 }
 
 // Result is how a sandbox run ended. Out is a host directory with what the
@@ -25,9 +28,13 @@ type Result struct {
 	HasBundle bool
 }
 
-// Publisher pushes the sandbox's commits and opens the pull request. It runs
-// on the host with the write token, which never enters a sandbox.
+// Publisher is the runner's side of GitHub. It runs on the host with the write
+// token, which never enters a sandbox.
 type Publisher interface {
+	// Prepare picks the branch to work on, continuing an open pull request.
+	Prepare(ctx context.Context, j Job) (Job, error)
+	// Publish pushes the sandbox's commits and opens the pull request, or
+	// updates the one the job revises.
 	Publish(ctx context.Context, j Job, outDir string) (prURL string, err error)
 }
 
@@ -107,7 +114,16 @@ func (r *Runner) Tick(ctx context.Context) {
 		if s := slug(next.Title); s != "" {
 			j.Branch += "-" + s
 		}
-		r.Log.Printf("tiket %s: mulai (%q, repo %q)", j.TicketID, j.Title, j.Repo)
+		pctx, cancel := context.WithTimeout(ctx, time.Minute)
+		j, err := r.Publisher.Prepare(pctx, j)
+		cancel()
+		if err != nil {
+			r.Log.Printf("tiket %s: siapkan branch gagal: %v", next.ID, err)
+			r.report(ctx, next.ID, "gagal menyiapkan branch: "+err.Error())
+			r.move(ctx, next.ID, "pending")
+			return
+		}
+		r.Log.Printf("tiket %s: mulai (%q, repo %q, branch %q, revisi %q)", j.TicketID, j.Title, j.Repo, j.Branch, j.PR)
 		r.current = &running{job: j, done: r.Sandbox.Start(ctx, j)}
 	}
 }
@@ -152,7 +168,7 @@ func (r *Runner) cleanup(ctx context.Context, c *running, t *Ticket, res Result)
 		return
 	}
 	clean := res.ExitCode == 0 && !res.TimedOut && res.Err == nil
-	if !clean || !res.HasBundle || r.Publisher == nil {
+	if !clean || !res.HasBundle {
 		r.park(ctx, t, r.note(res))
 		return
 	}
@@ -167,8 +183,12 @@ func (r *Runner) cleanup(ctx context.Context, c *running, t *Ticket, res Result)
 		}
 		return
 	}
-	r.Log.Printf("tiket %s: PR dibuka %s", t.ID, url)
-	r.report(ctx, t.ID, "PR dibuka: "+url)
+	what := "PR dibuka"
+	if c.job.PR != "" {
+		what = "PR diperbarui"
+	}
+	r.Log.Printf("tiket %s: %s %s", t.ID, what, url)
+	r.report(ctx, t.ID, what+": "+url)
 	if t.Status != "testing" {
 		r.move(ctx, t.ID, "testing")
 	}

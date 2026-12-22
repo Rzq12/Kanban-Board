@@ -35,9 +35,17 @@ func (b *fakeBoard) Report(_ context.Context, id, note string) error {
 }
 
 type fakePublisher struct {
-	jobs []Job
-	url  string
-	err  error
+	jobs    []Job
+	url     string
+	err     error
+	prepare func(Job) (Job, error)
+}
+
+func (p *fakePublisher) Prepare(_ context.Context, j Job) (Job, error) {
+	if p.prepare == nil {
+		return j, nil
+	}
+	return p.prepare(j)
 }
 
 func (p *fakePublisher) Publish(_ context.Context, j Job, outDir string) (string, error) {
@@ -226,6 +234,44 @@ func TestBranchWithoutSlug(t *testing.T) {
 	newRunner(b, s).Tick(context.Background())
 	if s.started[0].Branch != "ai/a" {
 		t.Fatalf("branch = %q", s.started[0].Branch)
+	}
+}
+
+func TestRevisionRunsOnPreparedBranch(t *testing.T) {
+	b := &fakeBoard{tickets: []Ticket{{ID: "a", Title: "Judul baru", Status: "backlog", AIAllowed: true, Repo: "x/y"}}}
+	s := &fakeSandbox{}
+	r := newRunner(b, s)
+	pr := "https://github.com/x/y/pull/1"
+	pub := &fakePublisher{url: pr, prepare: func(j Job) (Job, error) {
+		j.Branch, j.PR, j.Feedback = "ai/a-judul-lama", pr, "perbaiki"
+		return j, nil
+	}}
+	r.Publisher = pub
+	r.Tick(t.Context())
+	if len(s.started) != 1 || s.started[0].Branch != "ai/a-judul-lama" || s.started[0].Feedback != "perbaiki" {
+		t.Fatalf("job = %+v", s.started)
+	}
+
+	b.tickets[0].Status = "testing"
+	s.done <- Result{HasBundle: true}
+	r.Tick(t.Context())
+	if len(pub.jobs) != 1 || pub.jobs[0].Branch != "ai/a-judul-lama" {
+		t.Fatalf("yang diterbitkan: %+v", pub.jobs)
+	}
+	if want := []call{{"report", "a", "PR diperbarui: " + pr}}; !equalCalls(b.calls, want) {
+		t.Fatalf("calls = %v, mau %v", b.calls, want)
+	}
+}
+
+func TestPrepareFailureParksTicket(t *testing.T) {
+	b := &fakeBoard{tickets: []Ticket{{ID: "a", Title: "a", Status: "backlog", AIAllowed: true, Repo: "x/y"}}}
+	s := &fakeSandbox{}
+	r := newRunner(b, s)
+	r.Publisher = &fakePublisher{prepare: func(j Job) (Job, error) { return j, errors.New("repo tidak ditemukan") }}
+	r.Tick(t.Context())
+	want := []call{{"report", "a", "gagal menyiapkan branch: repo tidak ditemukan"}, {"move", "a", "pending"}}
+	if len(s.started) != 0 || !equalCalls(b.calls, want) {
+		t.Fatalf("started %v calls %v", s.started, b.calls)
 	}
 }
 

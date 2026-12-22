@@ -14,12 +14,14 @@ import (
 // credential helper and gh reads GH_TOKEN, so it never appears in arguments.
 type gitPublisher struct {
 	Remote   func(repo string) string
+	Branches func(ctx context.Context, repo, prefix string) ([]branchInfo, error)
 	CreatePR func(ctx context.Context, repo, branch, title, body string) (string, error)
 }
 
 func newGitPublisher() gitPublisher {
 	return gitPublisher{
 		Remote:   githubRemote,
+		Branches: ghBranches,
 		CreatePR: ghCreatePR,
 	}
 }
@@ -70,6 +72,9 @@ func (p gitPublisher) Publish(ctx context.Context, j Job, outDir string) (string
 	if err := run("-c", "credential.helper=", "-c", "credential.helper="+credentialHelper,
 		"push", "-q", p.Remote(j.Repo), ref+":"+ref); err != nil {
 		return "", fmt.Errorf("push %s: %w", j.Branch, err)
+	}
+	if j.PR != "" {
+		return j.PR, nil // the push updated it
 	}
 
 	title, body := prText(outDir, j)
