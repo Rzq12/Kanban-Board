@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
@@ -443,12 +444,18 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "alamat server (default hanya bisa diakses dari komputer ini)")
 	dbPath := flag.String("db", "kanban.db", "file database SQLite")
 	importPath := flag.String("import", "", "pindahkan data.json dari v0.1/v0.2 ke database kosong, lalu keluar")
+	backupDir := flag.String("backup-dir", "", "simpan backup database harian ke folder ini (kosong: tanpa backup)")
+	backupKeep := flag.Int("backup-keep", 14, "jumlah backup terbaru yang disimpan")
 	showVersion := flag.Bool("version", false, "tampilkan versi lalu keluar")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+
+	if *backupKeep < 1 {
+		log.Fatal("-backup-keep minimal 1")
 	}
 
 	store, err := openStore(*dbPath)
@@ -466,6 +473,9 @@ func main() {
 		return
 	}
 
+	if *backupDir != "" {
+		go store.runBackups(context.Background(), *backupDir, *backupKeep)
+	}
 	log.Printf("Kanban board %s jalan di http://%s", version, *addr)
 	log.Fatal(http.ListenAndServe(*addr, newMux(store)))
 }

@@ -15,4 +15,4 @@ COPY --from=build /out/kanban /kanban
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 VOLUME /data
 EXPOSE 8080
-ENTRYPOINT ["/kanban", "-addr", "0.0.0.0:8080", "-db", "/data/kanban.db"]
+ENTRYPOINT ["/kanban", "-addr", "0.0.0.0:8080", "-db", "/data/kanban.db", "-backup-dir", "/data/backup"]
